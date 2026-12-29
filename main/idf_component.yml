@@ -1,0 +1,16 @@
+## IDF Component Manager Manifest File
+dependencies:
+  idf:
+    version: '5.5.3'
+  # ILI9341V 面板驱动
+  espressif/esp_lcd_ili9341:
+    version: '1.2.0'
+  # JSON 解析（天气 / 节假日）
+  espressif/cjson:
+    version: '1.7.19'
+  # ES8311 codec 设备管理
+  espressif/esp_codec_dev:
+    version: '~1.5.4'
+  # MP3 编解码（在线 TTS 播报）
+  espressif/esp_audio_codec:
+    version: '2.5.0'
