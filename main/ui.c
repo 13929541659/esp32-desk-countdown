@@ -843,8 +843,8 @@ static void seg_ensure(void)
 static slot_t slot_geom(void)
 {
     slot_t s;
-    if (s_land) { s.x0 = 21; s.x1 = 295; s.y0 = 176; s.y1 = 184; s.gw = 14; s.pitch = 15; }
-    else        { s.x0 = 18; s.x1 = 218; s.y0 = 212; s.y1 = 222; s.gw = 10; s.pitch = 11; }
+    if (s_land) { s.x0 = 21; s.x1 = 295; s.y0 = 174; s.y1 = 182; s.gw = 14; s.pitch = 15; }
+    else        { s.x0 = 18; s.x1 = 218; s.y0 = 210; s.y1 = 220; s.gw = 10; s.pitch = 11; }
     return s;
 }
 static int seg_start_x(const slot_t *s, int si)
@@ -860,10 +860,10 @@ static void paint_slot(void)
     slot_t s = slot_geom();
     int c = s_land ? 4 : 4;
     if (neu()) {
-        nm_well(s.x0 - 4, s.y0 - 4, s.x1 + 4, s.y1 + 4, 7, U_WELL);
+        nm_well(s.x0 - 4, s.y0 - 3, s.x1 + 4, s.y1 + 2, 7, U_WELL);
     } else {
-        chamfer_fill(s.x0 - 4, s.y0 - 4, s.x1 + 4, s.y1 + 4, 4, 1 | 4, N_WELL);
-        neon_frame(s.x0 - 4, s.y0 - 4, s.x1 + 4, s.y1 + 4, 4, 1 | 4, N_LINE, 1);
+        chamfer_fill(s.x0 - 4, s.y0 - 3, s.x1 + 4, s.y1 + 2, 4, 1 | 4, N_WELL);
+        neon_frame(s.x0 - 4, s.y0 - 3, s.x1 + 4, s.y1 + 2, 4, 1 | 4, N_LINE, 1);
     }
     for (int si = 0; si < 3; si++) {
         int sx = seg_start_x(&s, si);
@@ -2309,5 +2309,6 @@ void ui_dump_frame(void)
     fflush(stdout);
     esp_log_level_set("*", ESP_LOG_INFO);
 }
+
 
 
