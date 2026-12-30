@@ -1,4 +1,4 @@
-// 自动生成，请勿手改。tools/voice_gen.py
+// 自动生成，请勿手改。tools/voice_gen2.py
 #include "voice_defs.h"
 
 const char *const g_voice_text[V_CLIP_COUNT] = {

@@ -10,6 +10,7 @@
 #include "holiday.h"
 #include "clock.h"
 #include "tts.h"
+#include "voice.h"
 #include "timekeep.h"
 #include "bsp/bsp_disp.h"
 #include "bsp/bsp_touch.h"
@@ -93,7 +94,7 @@ static void boot_btn_init(void)
     };
     gpio_config(&cfg);
 }
-// 返回：0=无 1=单击（切主题，抬起即生效） 3=长按≥700ms（切横竖）
+// 返回：0=无 1=单击（切主题，抬起即生效） 3=长按≥700ms（切音色） 4=长按≥1800ms（切横竖）
 static int boot_btn_scan(void)
 {
     static bool raw = false, stable = false;
@@ -109,7 +110,8 @@ static int boot_btn_scan(void)
             t_press = xTaskGetTickCount();
         } else {
             int dur = (int)(xTaskGetTickCount() - t_press) * portTICK_PERIOD_MS;
-            if (dur >= 700) { ev = 3; ESP_LOGI(TAG, "BOOT long %d ms -> land/port", dur); }
+            if (dur >= 1800) { ev = 4; ESP_LOGI(TAG, "BOOT hold %d ms -> land/port", dur); }
+            else if (dur >= 700) { ev = 3; ESP_LOGI(TAG, "BOOT long %d ms -> voice", dur); }
             else if (dur >= BTN_TAP_MIN_MS) { ev = 1; ESP_LOGI(TAG, "BOOT tap %d ms -> theme", dur); }
         }
     }
@@ -127,7 +129,7 @@ static void dump_cmd_task(void *arg)
     for (;;) {
         int c = fgetc(stdin);
         if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        if (c == 'd' || c == 'w' || c == 'm' || c == 'l' || c == 't' || c == 'e' || c == 'p') s_cmd = (uint8_t)c;
+        if (c == 'd' || c == 'w' || c == 'm' || c == 'l' || c == 't' || c == 'e' || c == 'p' || c == 'q' || c == 'v') s_cmd = (uint8_t)c;
         else if (c == EOF) vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -242,12 +244,19 @@ void app_main(void)
             dirty = true;
         }
 
-        // BOOT：单击切主题（即抬即生效），长按 ≥700ms 切横竖
+        // BOOT：单击切主题；长按 ≥700ms 切音色；长按 ≥1800ms 切横竖
         int bev = boot_btn_scan();
         if (bev == 1) {
             apply_look(s_theme + 1, s_land, true);
             dirty = true;
         } else if (bev == 3) {
+            // 长按切音色：换包并立刻用新音色播报一次，抬手就能听出区别
+            int np = (voice_pack() + 1) % voice_pack_count();
+            voice_set_pack(np);
+            ESP_LOGI(TAG, "voice pack -> %d %s", np, voice_pack_name(np));
+            ui_handle_tap(s_land ? 78 : 120, s_land ? 90 : 150);
+            dirty = true;
+        } else if (bev == 4) {
             apply_look(s_theme, !s_land, true);
             dirty = true;
         }
@@ -264,6 +273,8 @@ void app_main(void)
                 else if (c == 'l') apply_look(s_theme, !s_land, false);
                 else if (c == 'e') apply_look(s_theme + 1, s_land, false);
                 else if (c == 'p') ui_handle_tap(s_land ? 78 : 120, s_land ? 90 : 150);  // 调试：模拟点按倒计时块
+        else if (c == 'q') ui_handle_tap(s_land ? 66 : 72, s_land ? 210 : 266);   // 调试：模拟点按左下角退休天块
+                else if (c == 'v') { int np = (voice_pack() + 1) % voice_pack_count(); voice_set_pack(np); ESP_LOGI(TAG, "voice pack -> %d %s", np, voice_pack_name(np)); }  // 调试：切音色
                 s_dump_req = true;
                 dirty = true;
             }
@@ -359,4 +370,8 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
+
+
+
+
 

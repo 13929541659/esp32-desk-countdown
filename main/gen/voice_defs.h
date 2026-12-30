@@ -1,11 +1,7 @@
-// 自动生成，请勿手改。tools/voice_gen.py —— 离线语音片段表
+// 自动生成，请勿手改。tools/voice_gen2.py —— 离线语音片段表
 #pragma once
-#include <stdint.h>
 
 #define V_CLIP_COUNT 236
-#define V_MAX_CLIP_BYTES 30240
-
-// 片段 id（枚举值即索引）
 #define V_N00 0
 #define V_N01 1
 #define V_N02 2
@@ -141,8 +137,6 @@
 #define V_U_MONTH 132
 #define V_S_NOW 133
 #define V_U_CLOCK 134
-
-// 分组范围
 #define V_COND_BASE 135
 #define V_COND_CNT 13
 #define V_CARE_TODAY_RAIN_BASE 148

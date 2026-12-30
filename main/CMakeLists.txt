@@ -20,7 +20,7 @@ idf_component_register(
         "gen/font_data.c"
         "gen/voice_defs.c"
     INCLUDE_DIRS "." "bsp" "gen"
-    EMBED_FILES "gen/voice.bin"
+    EMBED_FILES "gen/voice0.bin" "gen/voice1.bin" "gen/voice2.bin" "gen/voice3.bin"
     REQUIRES
         driver esp_lcd esp_timer esp_wifi esp_netif esp_event lwip
         esp_http_server

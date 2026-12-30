@@ -1368,9 +1368,10 @@ static void frame_glow(const fbox_t *b, uint16_t col)
 {
     int x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
     if (th2()) {
-        for (int k = 3; k >= 1; k--)
-            rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, b->r + k, 0, 0, col, (uint8_t)(46 - k * 11));
-        rr_edge(x0, y0, x1, y1, b->r, 0, 0, col, 205);
+        // 只外扩 2px：浅色主题下外扩太宽会让描边看起来像"卡片上多套了一个框"
+        for (int k = 2; k >= 1; k--)
+            rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, b->r + k, 0, 0, col, (uint8_t)(34 - k * 10));
+        rr_edge(x0, y0, x1, y1, b->r, 0, 0, col, 225);
     } else if (neu()) {
         for (int k = 3; k >= 1; k--)
             rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, b->r, 0, 0, col, (uint8_t)(52 - k * 8));
@@ -1458,6 +1459,7 @@ static void draw_speaking(int blk, uint16_t col, bool land)
         s_hl_phase = 0;
     }
     frame_clear(&b);                         // 擦上一帧的边与光斑
+    // col 已由调用方按主题调好（浅色主题掺墨压深，避免在奶白卡上泛白成多余的一圈）
     frame_glow(&b, col);                     // 重描边（播报期间一直亮）
     int px, py;
     frame_point(&b, s_hl_phase, &px, &py);   // 光斑 + 两段拖尾，串成流星
@@ -2103,7 +2105,14 @@ void ui_draw_main(const app_clock_t *clk, const weather_t *w, const net_status_t
     if (th2())            dyn2(net, true);
     else if (s_land)      dyn_land(net);
     else                  dyn_port(net);
-    uint16_t spc = th2() ? skin()->accent : st_col(state_index(s_clk.state));
+    uint16_t spc;
+    if (th2()) {
+        const skin_t *k = skin();
+        // 浅色主题：accent 直接描边在奶白卡片上会"泛白"，掺墨色压深一档再画
+        spc = k->dark ? k->accent : mix565(k->accent, k->ink, 95);
+    } else {
+        spc = st_col(state_index(s_clk.state));
+    }
     draw_speaking(s_speak_blk, spc, s_land);
 }
 

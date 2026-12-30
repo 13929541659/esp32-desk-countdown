@@ -1,0 +1,40 @@
+== pack1 甜妹 zh-CN-XiaoyiNeural +6Hz +4% clips=236
+   20/236
+   40/236
+   60/236
+   80/236
+   100/236
+   120/236
+   140/236
+   160/236
+   180/236
+   200/236
+   220/236
+   -> C:\Users\Admin\WorkBuddy\countdown-esp32\esp32\main\gen\voice1.bin 759KB
+== pack2 温柔 zh-CN-XiaoxiaoNeural +0Hz +0% clips=236
+   20/236
+   40/236
+   60/236
+   80/236
+   100/236
+   120/236
+   140/236
+   160/236
+   180/236
+   200/236
+   220/236
+   -> C:\Users\Admin\WorkBuddy\countdown-esp32\esp32\main\gen\voice2.bin 847KB
+== pack3 磁性 zh-CN-YunjianNeural +0Hz -4% clips=236
+   20/236
+   40/236
+   60/236
+   80/236
+   100/236
+   120/236
+   140/236
+   160/236
+   180/236
+   200/236
+   220/236
+   -> C:\Users\Admin\WorkBuddy\countdown-esp32\esp32\main\gen\voice3.bin 833KB
+all done
