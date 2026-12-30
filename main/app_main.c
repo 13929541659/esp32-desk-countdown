@@ -33,29 +33,32 @@ static const char *TAG = "main";
 static weather_t s_weather;
 static SemaphoreHandle_t s_wt_mutex;
 
-// ---- 外观（主题 × 版式）持久化：mode = theme*2 + land ----
+// ---- 外观持久化：mode = theme | (land<<2)，theme 顺序 DUSK → DAWN → NEON → NEUMO ----
 #define UI_NS      "uicfg"
-#define UI_KEY_LAND "land"      // 旧固件兼容
-#define UI_KEY_MODE "mode"
+#define UI_KEY_MODE "look"          // 换了键名：旧的 "mode"(2 主题时代) 自动失效，首启回落 DUSK
 
-static int nvs_load_mode(void)
+static int  s_theme = UI_THEME_DUSK;    // 默认：暮色湖面（深色）
+static bool s_land  = false;
+
+static void nvs_load_look(int *theme, bool *land)
 {
     nvs_handle_t h;
-    uint8_t v = 0xFF, land = 0;
-    int mode = 0;
+    uint8_t v = 0xFF;
+    *theme = UI_THEME_DUSK;
+    *land = false;
     if (nvs_open(UI_NS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, UI_KEY_MODE, &v) == ESP_OK && v < 4) mode = v;
-        else if (nvs_get_u8(h, UI_KEY_LAND, &land) == ESP_OK) mode = land ? 1 : 0;
+        if (nvs_get_u8(h, UI_KEY_MODE, &v) == ESP_OK && v < 8) {
+            *theme = v & 3;
+            *land = (v & 4) != 0;
+        }
         nvs_close(h);
     }
-    return mode;
 }
-static void nvs_save_mode(int mode)
+static void nvs_save_look(int theme, bool land)
 {
     nvs_handle_t h;
     if (nvs_open(UI_NS, NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_u8(h, UI_KEY_MODE, (uint8_t)mode);
-    nvs_set_u8(h, UI_KEY_LAND, (uint8_t)(mode & 1));
+    nvs_set_u8(h, UI_KEY_MODE, (uint8_t)((theme & 3) | (land ? 4 : 0)));
     nvs_commit(h);
     nvs_close(h);
 }
@@ -78,7 +81,7 @@ static void tap_log_print(void)
         ESP_LOGI(TAG, "TAPLOG %d %d %d", i, s_tap_log[i * 2], s_tap_log[i * 2 + 1]);
 }
 
-// ---- BOOT 键（GPIO0，按下为低）单击去抖 ----
+// ---- BOOT 键（GPIO0，按下为低）：单击切主题 / 双击切横竖 / 长按也切横竖（兜底）----
 static void boot_btn_init(void)
 {
     gpio_config_t cfg = {
@@ -90,24 +93,27 @@ static void boot_btn_init(void)
     };
     gpio_config(&cfg);
 }
-static bool boot_btn_tap_tick(void)
+// 返回：0=无 1=单击（切主题，抬起即生效） 3=长按≥700ms（切横竖）
+static int boot_btn_scan(void)
 {
     static bool raw = false, stable = false;
     static int deb = 0;
     static TickType_t t_press = 0;
+    int ev = 0;
     bool now_down = (gpio_get_level((gpio_num_t)BTN_BOOT) == 0);
-    if (now_down != raw) { raw = now_down; deb = 0; return false; }
-    if (++deb < 2) return false;
-    if (raw == stable) return false;
-    stable = raw;
-    TickType_t now = xTaskGetTickCount();
-    if (stable) { t_press = now; return false; }
-    int dur = (int)(now - t_press) * portTICK_PERIOD_MS;
-    if (dur >= BTN_TAP_MIN_MS && dur <= BTN_TAP_MAX_MS) {
-        ESP_LOGI(TAG, "BOOT tap %d ms", dur);
-        return true;
+    if (now_down != raw) { raw = now_down; deb = 0; }
+    else if (deb < 2) deb++;
+    if (deb >= 2 && raw != stable) {
+        stable = raw;
+        if (stable) {
+            t_press = xTaskGetTickCount();
+        } else {
+            int dur = (int)(xTaskGetTickCount() - t_press) * portTICK_PERIOD_MS;
+            if (dur >= 700) { ev = 3; ESP_LOGI(TAG, "BOOT long %d ms -> land/port", dur); }
+            else if (dur >= BTN_TAP_MIN_MS) { ev = 1; ESP_LOGI(TAG, "BOOT tap %d ms -> theme", dur); }
+        }
     }
-    return false;
+    return ev;
 }
 
 #if UI_FB_DUMP_ON_UART
@@ -169,15 +175,15 @@ static void holiday_task(void *arg)
     }
 }
 
-// 外观应用：mode = theme*2 + land
-static int s_mode = 0;
-static void apply_mode(int mode, bool save)
+// 外观应用：主题顺序 DUSK（默认）→ DAWN → NEON → NEUMO
+static void apply_look(int theme, bool land, bool save)
 {
-    s_mode = mode & 3;
-    ui_set_land((s_mode & 1) != 0);
-    ui_set_theme((s_mode & 2) ? UI_THEME_NEUMO : UI_THEME_NEON);
-    if (save) nvs_save_mode(s_mode);
-    ESP_LOGI(TAG, "appearance -> %s %s", (s_mode & 2) ? "NEUMO" : "NEON", (s_mode & 1) ? "LAND" : "PORT");
+    s_theme = ((theme % UI_THEME_COUNT) + UI_THEME_COUNT) % UI_THEME_COUNT;
+    s_land = land;
+    ui_set_land(s_land);
+    ui_set_theme((ui_theme_t)s_theme);
+    if (save) nvs_save_look(s_theme, s_land);
+    ESP_LOGI(TAG, "look -> theme=%d land=%d", s_theme, (int)s_land);
 }
 
 void app_main(void)
@@ -199,7 +205,9 @@ void app_main(void)
     bsp_touch_init();
     boot_btn_init();
 
-    apply_mode(nvs_load_mode(), false);
+    int ltheme = UI_THEME_DUSK; bool lland = false;
+    nvs_load_look(&ltheme, &lland);
+    apply_look(ltheme, lland, false);
     net_init();
     webcfg_start();             // 内置网页配置（http://设备IP 或 192.168.4.1）
     timekeep_init();
@@ -234,9 +242,13 @@ void app_main(void)
             dirty = true;
         }
 
-        // BOOT 单击：循环 4 种外观
-        if (boot_btn_tap_tick()) {
-            apply_mode(s_mode + 1, true);
+        // BOOT：单击切主题（即抬即生效），长按 ≥700ms 切横竖
+        int bev = boot_btn_scan();
+        if (bev == 1) {
+            apply_look(s_theme + 1, s_land, true);
+            dirty = true;
+        } else if (bev == 3) {
+            apply_look(s_theme, !s_land, true);
             dirty = true;
         }
 
@@ -249,8 +261,8 @@ void app_main(void)
             } else {
                 if (c == 'w') ui_set_screen(UI_WIFI);
                 else if (c == 'm') ui_set_screen(UI_MAIN);
-                else if (c == 'l') apply_mode(s_mode ^ 1, false);
-                else if (c == 'e') apply_mode(s_mode ^ 2, false);
+                else if (c == 'l') apply_look(s_theme, !s_land, false);
+                else if (c == 'e') apply_look(s_theme + 1, s_land, false);
                 s_dump_req = true;
                 dirty = true;
             }
@@ -294,10 +306,11 @@ void app_main(void)
 
             if (now_t - last_diag >= pdMS_TO_TICKS(10000)) {
                 last_diag = now_t;
-                ESP_LOGI(TAG, "net=%d synced=%d time=%04d-%02d-%02d %02d:%02d:%02d state=%d tts=%d mode=%d",
+                ESP_LOGI(TAG, "net=%d synced=%d time=%04d-%02d-%02d %02d:%02d:%02d state=%d tts=%d theme=%d land=%d",
                          net.state, net.time_synced,
                          clk.now.tm_year + 1900, clk.now.tm_mon + 1, clk.now.tm_mday,
-                         clk.now.tm_hour, clk.now.tm_min, clk.now.tm_sec, clk.state, busy, s_mode);
+                         clk.now.tm_hour, clk.now.tm_min, clk.now.tm_sec, clk.state, busy,
+                         s_theme, (int)s_land);
             }
 
             bool need_full = dirty || clk.now.tm_sec != r_sec || (int)clk.state != r_state ||

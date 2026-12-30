@@ -1,8 +1,9 @@
-// ui.c —— 两套主题 × 两套版式
+// ui.c —— 四套主题 × 两套版式
 //   A) NEON PULSE 深空霓虹：1px 细描边 + 多层柔光晕（不用粗描边），数字白芯+色光
 //   B) NEUMORPHIC 暗色拟态：深灰底 + 同色系凸起/凹陷，双向柔影
+//   C) 暮色湖面（深色，默认）/ D) 日出云海（浅色）：三段分色环形上班进度 + 圆角柔影卡片
 //   版式：竖 240x320 / 横 320x240，同一套图元，坐标不同
-// 静态层（背景/面板/标签/芯片/能量槽）画一次缓存 PSRAM，动态层每帧只擦写数字区；
+// 静态层（背景/面板/标签/芯片/槽底）画一次缓存 PSRAM，动态层每帧只擦写动态区；
 // 推屏只推变化行带；时钟与主倒计时都走 20ms 快路径，点按先点亮再起播。
 #include "ui.h"
 #include "font.h"
@@ -22,6 +23,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 
 static const char *TAG = "ui";
 
@@ -115,6 +117,7 @@ static app_clock_t s_clk;
 static weather_t   s_w;
 
 static inline bool neu(void) { return s_theme == UI_THEME_NEUMO; }
+static inline bool th2(void) { return s_theme == UI_THEME_DAWN || s_theme == UI_THEME_DUSK; }
 static inline uint16_t st_col(int i) { return neu() ? STATE_NEUMO[i] : STATE_NEON[i]; }
 static inline uint16_t c_txt(void)  { return neu() ? U_TXT  : N_TXT; }
 static inline uint16_t c_txt2(void) { return neu() ? U_TXT2 : N_TXT2; }
@@ -576,8 +579,8 @@ static void speak_clock(void)
     plan_add(&p, V_S_NOW);
     plan_num(&p, h);
     plan_add(&p, V_U_CLOCK);
-    if (mi == 0) plan_add(&p, V_S_DAYS);   // 兜底：整点不念“零分”，直接结束
-    else { plan_num(&p, mi); plan_add(&p, V_U_MIN); }
+    // 整点只报“现在是X点”，不再追加片段（旧版误加 V_S_DAYS “天”，会念成“9点天”）
+    if (mi != 0) { plan_num(&p, mi); plan_add(&p, V_U_MIN); }
     if (tts_speak_plan(p.text, p.clips, p.nclips)) s_speak_blk = BLK_CLOCK;
 }
 
@@ -1022,6 +1025,41 @@ static void static_port(int st)
 #define L_WIFI_OPEN  196, 233, 320, 240      // 右下角 TGT 行：进 WiFi 屏（加宽好点）
 #define L_WIFI_BACK  8, 160, 312, 240        // WiFi 状态卡到底边：整片返回
 
+// ---------- 新主题布局（暮色湖面 / 日出云海）----------
+// 显示区 / 播报高亮框 / 点按热区 三者共用，改版式只改这里
+#define Q2_TOP_Y     11
+#define Q2_CLK       6, 22, 234, 58
+#define Q2_CORE      6, 64, 234, 210
+#define Q2_TODAY     6, 214, 118, 268
+#define Q2_TMR       122, 214, 234, 268
+#define Q2_RET       6, 272, 234, 314        // 退休整卡（内部三格靠两条竖线分开）
+#define Q2_DAYS      6, 272, 80, 314
+#define Q2_YEAR      84, 272, 158, 314
+#define Q2_HOUR      162, 272, 234, 314
+#define Q2_WIFI_HIT  150, 0, 234, 22         // 顶栏右半（日期处）：进 WiFi 屏
+
+#define R2_TOP_Y     14
+#define R2_CORE      6, 26, 150, 168
+#define R2_TODAY     154, 26, 314, 100
+#define R2_TMR       154, 106, 314, 168
+#define R2_RET       6, 174, 314, 232        // 退休整卡
+#define R2_DAYS      6, 174, 106, 232
+#define R2_YEAR      110, 174, 210, 232
+#define R2_HOUR      214, 174, 314, 232
+#define R2_CLK_HIT   100, 2, 220, 26         // 顶栏中间时钟
+#define R2_WIFI_HIT  240, 0, 314, 26
+
+// 环几何（外缘与图例/文字之间留足空隙，避免环内文字压弧）
+#define Q2_RCX 120
+#define Q2_RCY 101
+#define Q2_RO  36
+#define Q2_RI  29
+#define R2_RCX 78
+#define R2_RCY 74
+#define R2_RO  31
+#define R2_RI  25
+
+
 static void static_land(int st)
 {
     uint16_t col = st_col(st);
@@ -1246,6 +1284,35 @@ static void draw_footer(const net_status_t *net, uint16_t col, bool land)
 static void draw_speaking(int blk, uint16_t col, bool land)
 {
     if (blk == BLK_NONE) return;
+    // 新主题（暮色湖面/日出云海）：圆角描边 + 两层柔光，同样取自布局宏
+    if (th2()) {
+        int x0 = 6, y0 = 64, x1 = 234, y1 = 210, r = 14;
+        if (land) {
+            switch (blk) {
+            case BLK_CLOCK:        { int q[4] = { R2_CLK_HIT }; x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 8;  break; }
+            case BLK_TODAY:        { int q[4] = { R2_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            case BLK_TOMORROW:     { int q[4] = { R2_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            case BLK_COUNTDOWN:    { int q[4] = { R2_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            case BLK_RETIRE_DAYS:  { int q[4] = { R2_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            case BLK_RETIRE_YEARS: { int q[4] = { R2_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            default:               { int q[4] = { R2_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            }
+        } else {
+            switch (blk) {
+            case BLK_CLOCK:        { int q[4] = { Q2_CLK };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            case BLK_TODAY:        { int q[4] = { Q2_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            case BLK_TOMORROW:     { int q[4] = { Q2_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            case BLK_COUNTDOWN:    { int q[4] = { Q2_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 14; break; }
+            case BLK_RETIRE_DAYS:  { int q[4] = { Q2_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            case BLK_RETIRE_YEARS: { int q[4] = { Q2_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            default:               { int q[4] = { Q2_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            }
+        }
+        for (int kk = 3; kk >= 1; kk--)
+            rr_edge(x0 - kk, y0 - kk, x1 + kk, y1 + kk, r + kk, 0, 0, col, (uint8_t)(46 - kk * 11));
+        rr_edge(x0, y0, x1, y1, r, 0, 0, col, 205);
+        return;
+    }
     // 全部取自布局宏：布局改了高亮框自动跟随，不会再漂
     int x0 = 8, y0 = 0, x1 = 230, y1 = 0, cut = 8, m = 2 | 8;
     if (land) {
@@ -1287,8 +1354,6 @@ static void dyn_port(const net_status_t *net)
     uint16_t col = st_col(st);
     uint16_t temp_c = neu() ? U_TEMP : N_TXT;
     uint16_t cond_c = neu() ? U_TEAL : mix565(N_CYAN, N_TXT, 80);
-
-    restore(140, 2, 232, 22);          // 顶栏右侧留白（日期已移到时钟卡内）
 
     restore(P_CLK_X0 + 2, P_CLK_Y0 + 2, P_CLK_X1 - 2, P_CLK_Y1 - 2);
     draw_clock(119, 40, FACE_AS27);
@@ -1360,8 +1425,6 @@ static void dyn_land(const net_status_t *net)
     uint16_t temp_c = neu() ? U_TEMP : N_TXT;
     uint16_t cond_c = neu() ? U_TEAL : mix565(N_CYAN, N_TXT, 80);
 
-    restore(230, 2, 312, 24);          // 顶栏右侧留白（日期已移到时钟卡内）
-
     restore(L_CLK_X0 + 2, L_CLK_Y0 + 2, L_CLK_X1 - 2, L_CLK_Y1 - 2);
     draw_clock(176, 19, FACE_AS22);
 
@@ -1425,6 +1488,510 @@ static void dyn_land(const net_status_t *net)
 }
 
 // ============================================================================
+// 主题 C/D：暮色湖面（深，默认）/ 日出云海（浅）
+//   主视觉 = 环形上班进度，环按 上午 / 午休 / 下午 三段分色（段间留缝），
+//   已走段实色、当前段走到实时端点、未走段极淡底环；环外保留完整下班倒计时。
+// ============================================================================
+typedef struct {
+    uint16_t bg0, bg1, card, sh, hi, ink, ink2, ink3, accent, temp,
+             blue, green, gold, pink, sep, track;
+    uint16_t s1[2], s2[2], s3[2];
+    bool dark;
+} skin_t;
+
+static const skin_t SKIN_DAWN = {
+    rgb565(252, 240, 228), rgb565(243, 224, 207), rgb565(255, 253, 249),
+    rgb565(214, 186, 160), rgb565(255, 255, 255),
+    rgb565(59, 41, 32), rgb565(140, 110, 92), rgb565(168, 140, 120),
+    rgb565(196, 104, 63), rgb565(206, 90, 50),
+    rgb565(92, 138, 176), rgb565(72, 148, 118), rgb565(198, 142, 56),
+    rgb565(190, 96, 110), rgb565(234, 214, 195), rgb565(226, 205, 186),
+    { rgb565(232, 168, 110), rgb565(192, 106, 58) },
+    { rgb565(216, 140, 150), rgb565(176, 88, 108) },
+    { rgb565(152, 174, 204), rgb565(86, 122, 164) },
+    false,
+};
+static const skin_t SKIN_DUSK = {
+    rgb565(8, 18, 30), rgb565(14, 34, 56), rgb565(19, 35, 54),
+    rgb565(4, 10, 18), rgb565(90, 150, 200),
+    rgb565(232, 244, 255), rgb565(146, 180, 210), rgb565(96, 130, 162),
+    rgb565(159, 214, 247), rgb565(255, 168, 116),
+    rgb565(108, 178, 232), rgb565(82, 199, 196), rgb565(224, 180, 92),
+    rgb565(168, 142, 214), rgb565(34, 56, 82), rgb565(26, 44, 66),
+    { rgb565(208, 240, 255), rgb565(88, 158, 210) },
+    { rgb565(198, 182, 244), rgb565(118, 100, 196) },
+    { rgb565(140, 226, 218), rgb565(58, 156, 152) },
+    true,
+};
+
+static inline const skin_t *skin(void) { return s_theme == UI_THEME_DAWN ? &SKIN_DAWN : &SKIN_DUSK; }
+
+static void rr_fill_a(int x0, int y0, int x1, int y1, int r, uint16_t col, int a)
+{
+    if (r < 1) { for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) fb_blend(x, y, col, a); return; }
+    for (int y = y0; y <= y1; y++) {
+        int dy = 0;
+        if (y < y0 + r) dy = y0 + r - y;
+        else if (y > y1 - r) dy = y - (y1 - r);
+        int dx = dy > 0 ? r - isqrt_i(r * r - dy * dy) : 0;
+        for (int x = x0 + dx; x <= x1 - dx; x++) fb_blend(x, y, col, a);
+    }
+}
+// 圆角柔影卡片：投影 → 体 → 1px 亮边（深色另加顶部受光）
+static void sk_card(int x0, int y0, int x1, int y1, int r)
+{
+    const skin_t *k = skin();
+    for (int k2 = 3; k2 >= 1; k2--)
+        rr_fill_a(x0 - k2, y0 + k2, x1 + k2, y1 + k2 + 1, r + k2, k->sh, k->dark ? 26 : 16);
+    rr_fill(x0, y0, x1, y1, r, k->card);
+    rr_edge(x0, y0, x1, y1, r, -1, -1, k->hi, k->dark ? 44 : 120);
+    if (k->dark) {
+        for (int x = x0 + r; x <= x1 - r; x++) fb_blend(x, y0 + 1, k->hi, 18);
+    }
+}
+static void paint_bg2(void)
+{
+    const skin_t *k = skin();
+    for (int y = 0; y < H; y++) {
+        uint16_t base = mix565(k->bg0, k->bg1, y * 255 / (H - 1));
+        uint16_t *row = s_fb + y * W;
+        for (int x = 0; x < W; x++) row[x] = base;
+    }
+    for (int y = 0; y < H * 45 / 100; y++)
+        for (int x = 0; x < W; x++) {
+            int tx = (x * 256) / (W * 6 / 10 + 1), ty = (y * 256) / (H * 4 / 10 + 1);
+            int t = tx + ty;
+            if (t < 200) fb_blend(x, y, k->hi, (200 - t) * (k->dark ? 26 : 52) / 200);
+        }
+    mark_rows(0, H);
+}
+
+// ---- 三段进度：按作息等比映射到整环 ----
+static int s2_f1x1000, s2_f2x1000;
+static void seg2_bounds(void)
+{
+    int t0 = (int)cfg_wsec(0), t1 = (int)cfg_wsec(1), t2 = (int)cfg_wsec(2), t3 = (int)cfg_wsec(3);
+    int tot = t3 - t0;
+    if (tot < 60) tot = 60;
+    int f1 = (t1 - t0) * 1000 / tot, f2 = (t2 - t0) * 1000 / tot;
+    if (f1 < 30) f1 = 30;
+    if (f2 < f1 + 20) f2 = f1 + 20;
+    if (f2 > 970) f2 = 970;
+    s2_f1x1000 = f1;
+    s2_f2x1000 = f2;
+}
+static float prog2(void)
+{
+    app_cfg_t *c = cfg_get();
+    int t0 = (int)cfg_wsec(0), t3 = (int)cfg_wsec(3);
+    int ns = s_clk.now.tm_hour * 3600 + s_clk.now.tm_min * 60 + s_clk.now.tm_sec;
+    if (s_clk.state == STATE_REST || s_clk.state == STATE_BEFORE_WORK) return 0.0f;
+    if (s_clk.state == STATE_AFTER_WORK) return 1.0f;
+    (void)c;
+    int tot = t3 - t0;
+    if (tot <= 0) return 0.0f;
+    float v = (float)(ns - t0) / (float)tot;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    return v;
+}
+static int seg2_pct(int i, float prog)
+{
+    int a = (i == 0) ? 0 : (i == 1 ? s2_f1x1000 : s2_f2x1000);
+    int b = (i == 0) ? s2_f1x1000 : (i == 1 ? s2_f2x1000 : 1000);
+    if (b <= a) return 0;
+    float v = (prog * 1000.0f - (float)a) / (float)(b - a);
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    return (int)(v * 100.0f + 0.5f);
+}
+static inline const uint16_t *seg2_cols(int i, const skin_t *k)
+{
+    return i == 0 ? k->s1 : (i == 1 ? k->s2 : k->s3);
+}
+
+static void dot2(int cx, int cy, int r, uint16_t edge, uint16_t fill)
+{
+    for (int dy = -r - 1; dy <= r + 1; dy++)
+        for (int dx = -r - 1; dx <= r + 1; dx++)
+            if (dx * dx + dy * dy <= (r + 1) * (r + 1)) fb_blend(cx + dx, cy + dy, edge, 255);
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++)
+            if (dx * dx + dy * dy <= r * r) fb_blend(cx + dx, cy + dy, fill, 255);
+}
+// 环形：三段渐变 + 段间细缝 + 未走底环；prog 0..1（0 在 12 点，顺时针）
+static void ring2(int cx, int cy, int ro, int ri, float prog)
+{
+    const skin_t *k = skin();
+    int gap = 1.2f * 0.5f * 0.0f;   // 占位，实际用下面 1.2 度
+    (void)gap;
+    float f1 = s2_f1x1000 / 1000.0f, f2 = s2_f2x1000 / 1000.0f;
+    float pg = prog * 1000.0f;
+    for (int y = cy - ro; y <= cy + ro; y++) {
+        if (y < 0 || y >= H) continue;
+        for (int x = cx - ro; x <= cx + ro; x++) {
+            if (x < 0 || x >= W) continue;
+            int dx = x - cx, dy = y - cy;
+            int d2 = dx * dx + dy * dy;
+            if (d2 > ro * ro || d2 < ri * ri) continue;
+            float d = sqrtf((float)d2);
+            float aa = 1.0f;
+            float vo = ro - 0.5f - d;               // 外缘
+            float vi = d - (ri - 0.5f);             // 内缘
+            if (vo < aa) aa = vo;
+            if (vi < aa) aa = vi;
+            if (aa <= 0.05f) continue;
+            float ang = atan2f((float)dx, -(float)dy) * 57.2957795f;
+            if (ang < 0.0f) ang += 360.0f;
+            float a01 = ang / 360.0f;
+            int si = (a01 < f1) ? 0 : ((a01 < f2) ? 1 : 2);
+            float lo = ((si == 0) ? 0.0f : ((si == 1) ? f1 : f2)) * 360.0f + 1.2f;
+            float hi = ((si == 0) ? f1 : ((si == 1) ? f2 : 1.0f)) * 360.0f - 1.2f;
+            float al = ang - lo + 0.5f, ah = hi - ang + 0.5f;
+            if (al < aa) aa = al;
+            if (ah < aa) aa = ah;
+            if (aa <= 0.05f) continue;
+            const uint16_t *c2 = seg2_cols(si, k);
+            uint16_t col;
+            if (a01 * 1000.0f <= pg) {
+                float t = (ang - lo) / (hi - lo);
+                col = mix565(c2[0], c2[1], (int)(t * 255.0f));
+            } else {
+                col = mix565(c2[0], k->dark ? k->track : k->card, k->dark ? 214 : 210);
+            }
+            fb_blend(x, y, col, (int)(aa * 255.0f));
+        }
+    }
+    // 端点：起点 + 当前进度（落在当前段色上）
+    int rmid = (ro + ri) / 2;
+    int rad = (ro - ri) * 62 / 200;
+    if (rad < 2) rad = 2;
+    float ends[2] = { 0.0f, prog };
+    for (int e = 0; e < 2; e++) {
+        float a = ends[e] * 6.2831853f;
+        int px = cx + (int)(sinf(a) * rmid + 0.5f);
+        int py = cy - (int)(cosf(a) * rmid + 0.5f);
+        float ap = ends[e];
+        int se = (ap < f1) ? 0 : ((ap < f2) ? 1 : 2);
+        const uint16_t *c2 = seg2_cols(se, k);
+        uint16_t base = (e == 0) ? c2[0] : c2[1];
+        dot2(px, py, rad, mix565(base, k->ink, 90), k->dark ? rgb565(232, 244, 255) : rgb565(255, 255, 255));
+    }
+}
+
+// 环下方三色图例：compact=true 用单字（横版窄卡）
+static void legend2(int cx, int y, bool compact, float prog)
+{
+    const skin_t *k = skin();
+    static const char *LB[3] = { "上午", "午休", "下午" };
+    static const char *LS[3] = { "上", "午", "下" };
+    char num[3][8];
+    int pc[3];
+    for (int i = 0; i < 3; i++) {
+        pc[i] = seg2_pct(i, prog);
+        snprintf(num[i], sizeof(num[i]), "%d", pc[i]);
+    }
+    int wl[3], wn[3], dm = compact ? 5 : 6, gap = compact ? 6 : 8;
+    int total = 0;
+    for (int i = 0; i < 3; i++) {
+        wl[i] = tw(compact ? LS[i] : LB[i], FACE_CN10);
+        wn[i] = tw(num[i], FACE_AS9);
+        total += dm * 2 + 2 + wl[i] + 2 + wn[i];
+        if (i) total += gap;
+    }
+    int x = cx - total / 2;
+    for (int i = 0; i < 3; i++) {
+        const uint16_t *c2 = seg2_cols(i, k);
+        if (i) x += gap;
+        for (int dy = -dm / 2; dy <= dm / 2; dy++)
+            for (int dx = -dm / 2; dx <= dm / 2; dx++)
+                if (dx * dx + dy * dy <= (dm / 2) * (dm / 2)) fb_blend(x + dm / 2 + dx, y + dy, c2[1], 255);
+        x += dm + 2;
+        t_lm(x, y, compact ? LS[i] : LB[i], FACE_CN10, k->ink2);
+        x += wl[i] + 2;
+        t_lm(x, y, num[i], FACE_AS9, k->ink3);
+        x += wn[i];
+    }
+}
+
+// 时钟（只数字 / 数字+日期）
+static void clk2_num(int cx, int cy, font_face_id_t f)
+{
+    char ts[20];
+    if (s_clk.now.tm_year + 1900 < 2025) snprintf(ts, sizeof(ts), "--:--:--.--");
+    else snprintf(ts, sizeof(ts), "%02d:%02d:%02d%s", s_clk.now.tm_hour, s_clk.now.tm_min,
+                  s_clk.now.tm_sec, "");
+    t_cm(cx, cy, ts, f, skin()->ink);
+}
+static void clk2_date(int xr, int cy)
+{
+    const skin_t *k = skin();
+    char d1[16], d2[8];
+    if (s_clk.now.tm_year + 1900 < 2025) { snprintf(d1, sizeof(d1), "--:--"); snprintf(d2, sizeof(d2), "---"); }
+    else {
+        snprintf(d1, sizeof(d1), "%02d-%02d", s_clk.now.tm_mon + 1, s_clk.now.tm_mday);
+        snprintf(d2, sizeof(d2), "%s", WD[s_clk.now.tm_wday % 7]);
+    }
+    int w2 = tw(d2, FACE_AS9);
+    t_rm(xr, cy, d2, FACE_AS9, k->ink3);
+    t_rm(xr - w2 - 4, cy, d1, FACE_AS9, k->ink2);
+}
+// 顶栏：状态点（WiFi）+ 尊贵的X先生
+static void top2(int y, int x0, const net_status_t *net)
+{
+    const skin_t *k = skin();
+    bool on = (net && net->state == NET_CONNECTED);
+    uint16_t dc = on ? (k->dark ? k->green : k->green) : k->gold;
+    for (int dy = -3; dy <= 3; dy++)
+        for (int dx = -3; dx <= 3; dx++)
+            if (dx * dx + dy * dy <= 9) fb_blend(x0 + dx, y + dy, dc, 255);
+    char b[64];
+    snprintf(b, sizeof(b), "尊贵的%s", cfg_name());
+    t_lm(x0 + 12, y, b, FACE_CN11, k->ink);
+}
+
+// 环外那行大数字的口径：上班时段一律“距今日下班”，下班后改成“距下次上班”
+// （标签画在静态层，状态变了会整屏重建，动态层只刷数字）
+static const char *off_lbl(void)
+{
+    switch (s_clk.state) {
+    case STATE_AFTER_WORK: return "距上班";
+    case STATE_REST:       return "休息中";
+    default:               return "距下班";
+    }
+}
+static int64_t off_sec(void)
+{
+    switch (s_clk.state) {
+    case STATE_AFTER_WORK: return s_clk.to_work_sec;
+    case STATE_REST:       return 0;
+    default:               return s_clk.pm_end_sec;
+    }
+}
+
+// ---- 静态层 ----
+#define SKCARD(q, rr) do { int _q4[4] = { q }; sk_card(_q4[0], _q4[1], _q4[2], _q4[3], rr); } while (0)
+
+static void static2(int st)
+{
+    const skin_t *k = skin();
+    seg2_bounds();
+    paint_bg2();
+    if (s_land) {
+        SKCARD(R2_CORE, 13); SKCARD(R2_TODAY, 13); SKCARD(R2_TMR, 13); SKCARD(R2_RET, 13);
+        // 环底环（未走部分）先打底，动态层只补已走部分
+        ring2(R2_RCX, R2_RCY, R2_RO, R2_RI, 0.0f);
+        t_lm(162, 37, "今日·南沙", FACE_CN10, k->ink2);
+        t_lm(162, 117, "明日", FACE_CN10, k->ink2);
+        t_lm(16, 156, off_lbl(), FACE_CN10, k->ink2);
+        app_cfg_t *c = cfg_get();
+        char sp[24];
+        snprintf(sp, sizeof(sp), "%02d:%02d-%02d:%02d", c->w[0][0], c->w[0][1], c->w[3][0], c->w[3][1]);
+        t_rm(142, 156, sp, FACE_AS9, k->ink3);
+        fb_fill(108, 182, 1, 42, k->sep);
+        fb_fill(212, 182, 1, 42, k->sep);
+        t_lm(14, 186, "距退休", FACE_CN10, k->ink3);
+        t_lm(14 + tw("距退休", FACE_CN10) + 3, 186, "天", FACE_CN10, k->ink3);
+        t_lm(118, 186, "年", FACE_CN10, k->ink3);
+        t_lm(222, 186, "小时", FACE_CN10, k->ink3);
+    } else {
+        SKCARD(Q2_CLK, 12); SKCARD(Q2_CORE, 14);
+        SKCARD(Q2_TODAY, 12); SKCARD(Q2_TMR, 12); SKCARD(Q2_RET, 12);
+        ring2(Q2_RCX, Q2_RCY, Q2_RO, Q2_RI, 0.0f);
+        t_lm(14, 224, "今日·南沙", FACE_CN10, k->ink2);
+        t_lm(130, 224, "明日", FACE_CN10, k->ink2);
+        t_lm(18, 176, off_lbl(), FACE_CN10, k->ink2);
+        app_cfg_t *c = cfg_get();
+        char sp[24];
+        snprintf(sp, sizeof(sp), "%02d:%02d-%02d:%02d", c->w[0][0], c->w[0][1], c->w[3][0], c->w[3][1]);
+        t_rm(222, 176, sp, FACE_AS9, k->ink3);
+        fb_fill(18, 164, 204, 1, k->sep);
+        fb_fill(82, 278, 1, 30, k->sep);
+        fb_fill(160, 278, 1, 30, k->sep);
+        t_lm(12, 280, "距退休", FACE_CN10, k->ink3);
+        t_lm(12 + tw("距退休", FACE_CN10) + 2, 280, "天", FACE_CN10, k->ink3);
+        t_lm(90, 280, "年", FACE_CN10, k->ink3);
+        t_lm(168, 280, "小时", FACE_CN10, k->ink3);
+    }
+    (void)st;
+}
+
+// ---- 动态层 ----
+static int s2_pct = -1, s2_st = -1;
+
+static void dial2(int cx, int cy, int ro, int ri, bool land)
+{
+    const skin_t *k = skin();
+    float prog = prog2();
+    int pct = (int)(prog * 1000.0f + 0.5f);
+    int st = state_index(s_clk.state);
+    if (pct == s2_pct && st == s2_st) return;
+    s2_pct = pct;
+    s2_st = st;
+
+    int box = ro + 3;
+    restore(cx - box, cy - box, cx + box + 1, cy + box + 1);
+    ring2(cx, cy, ro, ri, prog);
+
+    // 中心：总百分比 + 当前时段名
+    char pc[8];
+    snprintf(pc, sizeof(pc), "%d%%", (int)(prog * 100.0f + 0.5f));
+    float f1 = s2_f1x1000 / 1000.0f, f2 = s2_f2x1000 / 1000.0f;
+    int si = (prog < f1) ? 0 : ((prog < f2) ? 1 : 2);
+    const uint16_t *c2 = seg2_cols(si, k);
+    if (land) {
+        t_cm(cx, cy - 5, pc, FACE_AS17, c2[1]);
+        t_cm(cx, cy + 7, STATE_CN[st], FACE_CN10, k->ink3);
+    } else {
+        t_cm(cx, cy - 6, pc, FACE_AS20, c2[1]);
+        t_cm(cx, cy + 10, STATE_CN[st], FACE_CN10, k->ink3);
+    }
+    // 图例（在环下方，环外缘与图例顶留缝）
+    if (land) {
+        restore(8, 107, 148, 123);
+        legend2(cx, 117, true, prog);
+    } else {
+        restore(8, 141, 232, 157);
+        legend2(120, 150, false, prog);
+    }
+}
+
+static void weather2(bool land, const weather_t *w)
+{
+    const skin_t *k = skin();
+    if (land) {
+        restore(158, 44, 312, 98);
+        if (w->valid) {
+            char t[8];
+            snprintf(t, sizeof(t), "%d", round_temp(w->temp_now));
+            fx_lbase(162, 92, t, FACE_AS31, k->temp, 0, 0);
+            t_lm(162 + tw(t, FACE_AS31) - 3, 74, "°", FACE_AS17, k->temp);
+            draw_pix_icon(icon_kind_for(w->code_now, false), 232, 42, 2, k->blue);
+            t_cm(256, 76, weather_condition_text(w->code_now), FACE_CN10, k->ink2);
+        } else {
+            t_cm(232, 68, "天气不可用", FACE_CN12, k->ink3);
+        }
+        restore(158, 110, 312, 166);
+        if (w->valid) {
+            char t[16];
+            snprintf(t, sizeof(t), "%d-%d", round_temp(w->tmin_tom), round_temp(w->tmax_tom));
+            t_lm(162, 134, t, FACE_AS17, k->green);
+            draw_pix_icon(icon_kind_for(w->code_tom, false), 232, 120, 2, k->gold);
+            t_cm(256, 148, weather_condition_text(w->code_tom), FACE_CN10, k->ink2);
+        } else {
+            t_lm(162, 132, "--", FACE_AS17, k->ink3);
+        }
+    } else {
+        restore(10, 230, 116, 266);
+        if (w->valid) {
+            char t[8];
+            snprintf(t, sizeof(t), "%d", round_temp(w->temp_now));
+            fx_lbase(14, 258, t, FACE_AS31, k->temp, 0, 0);
+            t_lm(14 + tw(t, FACE_AS31) - 3, 244, "°", FACE_AS17, k->temp);
+            draw_pix_icon(icon_kind_for(w->code_now, true), 70, 232, 2, k->blue);
+            t_cm(94, 258, weather_condition_text(w->code_now), FACE_CN10, k->ink2);
+        } else {
+            t_cm(62, 248, "天气不可用", FACE_CN12, k->ink3);
+        }
+        restore(126, 230, 232, 266);
+        if (w->valid) {
+            char t[16];
+            snprintf(t, sizeof(t), "%d-%d", round_temp(w->tmin_tom), round_temp(w->tmax_tom));
+            t_lm(130, 246, t, FACE_AS17, k->green);
+            draw_pix_icon(icon_kind_for(w->code_tom, true), 190, 232, 2, k->gold);
+            t_cm(200, 258, weather_condition_text(w->code_tom), FACE_CN10, k->ink2);
+        } else {
+            t_lm(130, 246, "--", FACE_AS17, k->ink3);
+        }
+    }
+}
+
+// 环外大数字的取时刻度见上面的 off_lbl / off_sec
+static void retires2(bool land)
+{
+    const skin_t *k = skin();
+    char num[24];
+    if (land) {
+        restore(12, 190, 104, 230);
+        snprintf(num, sizeof(num), "%.2f", (double)s_clk.retire_sec / 86400.0);
+        fx_lbase(14, 220, num, FACE_AS20, k->gold, 0, 0);
+        restore(116, 190, 208, 230);
+        snprintf(num, sizeof(num), "%.2f", s_clk.retire_days / 365.25f);
+        fx_lbase(118, 220, num, FACE_AS20, k->blue, 0, 0);
+        restore(220, 190, 313, 230);
+        snprintf(num, sizeof(num), "%.2f", (double)s_clk.retire_sec / 3600.0);
+        fx_lbase(222, 219, num, FACE_AS15, k->pink, 0, 0);
+    } else {
+        restore(10, 286, 82, 312);
+        snprintf(num, sizeof(num), "%.2f", (double)s_clk.retire_sec / 86400.0);
+        fx_lbase(12, 304, num, FACE_AS15, k->gold, 0, 0);
+        restore(86, 286, 160, 312);
+        snprintf(num, sizeof(num), "%.2f", s_clk.retire_days / 365.25f);
+        fx_lbase(90, 304, num, FACE_AS15, k->blue, 0, 0);
+        restore(164, 286, 233, 312);
+        snprintf(num, sizeof(num), "%.2f", (double)s_clk.retire_sec / 3600.0);
+        fx_lbase(164, 304, num, FACE_AS13, k->pink, 0, 0);
+    }
+}
+
+static void dyn2(const net_status_t *net, bool full)
+{
+    const skin_t *k = skin();
+    char buf[24];
+    if (s_land) {
+        restore(4, 2, 96, 26);                  // 顶栏左（状态点+名字）
+        top2(R2_TOP_Y, 9, net);
+        restore(96, 2, 226, 28);                // 顶栏时钟
+        clk2_num(168, 14, FACE_AS17);
+        restore(240, 0, 316, 26);               // 顶栏右（日期；也是 WiFi 入口）
+        clk2_date(311, 14);
+        if (full) {
+            char hms[24];
+            fmt_hms_cs(off_sec(), hms, sizeof(hms));
+            restore(14, 124, 142, 151);
+            t_cm(78, 137, hms, FACE_AS17, k->accent);
+        }
+    } else {
+        restore(6, 0, 148, 22);
+        top2(Q2_TOP_Y, 11, net);
+        restore(148, 0, 234, 22);
+        clk2_date(232, Q2_TOP_Y);
+        restore(8, 24, 232, 56);                // 时钟卡内数字
+        clk2_num(120, 40, FACE_AS27);
+        if (full) {
+            char hms[24];
+            fmt_hms_cs(off_sec(), hms, sizeof(hms));
+            restore(14, 178, 228, 206);
+            t_cm(120, 193, hms, FACE_AS23, k->accent);
+        }
+    }
+    dial2(s_land ? R2_RCX : Q2_RCX, s_land ? R2_RCY : Q2_RCY,
+          s_land ? R2_RO : Q2_RO, s_land ? R2_RI : Q2_RI, s_land);
+    weather2(s_land, &s_w);
+    retires2(s_land);
+    (void)buf;
+}
+
+static void tick2(void)
+{
+    if (s_land) {
+        restore(96, 2, 226, 28);
+        clk2_num(168, 14, FACE_AS17);
+        char hms[24];
+        fmt_hms_cs(off_sec(), hms, sizeof(hms));
+        restore(14, 124, 142, 151);
+        t_cm(78, 137, hms, FACE_AS17, skin()->accent);
+    } else {
+        restore(8, 24, 232, 56);
+        clk2_num(120, 40, FACE_AS27);
+        char hms[24];
+        fmt_hms_cs(off_sec(), hms, sizeof(hms));
+        restore(14, 178, 228, 206);
+        t_cm(120, 193, hms, FACE_AS23, skin()->accent);
+    }
+}
+
+// ============================================================================
 // 静态层缓存 / 入口
 // ============================================================================
 static int static_key(void)
@@ -1435,10 +2002,13 @@ static void build_static(void)
 {
     int st = state_index(s_clk.state);
     if (s_screen == UI_WIFI) static_wifi(s_land);
+    else if (th2())          static2(st);
     else if (s_land)         static_land(st);
     else                     static_port(st);
     if (s_st) memcpy(s_st, s_fb, (size_t)W * H * sizeof(uint16_t));
     s_skey = static_key();
+    s2_pct = -1;                     // 静态层重建后强制重画环
+    s2_st = -1;
 }
 
 void ui_draw_main(const app_clock_t *clk, const weather_t *w, const net_status_t *net)
@@ -1446,11 +2016,14 @@ void ui_draw_main(const app_clock_t *clk, const weather_t *w, const net_status_t
     s_clk = *clk; s_w = *w;
     if (!tts_busy() && s_pending_blk == BLK_NONE) s_speak_blk = BLK_NONE;
     int key = static_key();
+    // 只有静态层真的变了才整屏重建 + 推全屏；平时只由动态区的 restore 累积行带。
+    // （旧版每秒 memcpy 153KB + 推满屏，是"画面慢半拍"的主要来源）
     if (key != s_skey) build_static();
-    else if (s_st) memcpy(s_fb, s_st, (size_t)W * H * sizeof(uint16_t));
-    mark_rows(0, H);
-    if (s_land) dyn_land(net); else dyn_port(net);
-    draw_speaking(s_speak_blk, st_col(state_index(s_clk.state)), s_land);
+    if (th2())            dyn2(net, true);
+    else if (s_land)      dyn_land(net);
+    else                  dyn_port(net);
+    uint16_t spc = th2() ? skin()->accent : st_col(state_index(s_clk.state));
+    draw_speaking(s_speak_blk, spc, s_land);
 }
 
 // 快路径：时钟 + 主倒计时（都带百分位，20ms 一拍）
@@ -1459,6 +2032,7 @@ void ui_draw_tick(const app_clock_t *clk)
     s_clk = *clk;
     if (!s_st) return;
     if (s_screen != UI_MAIN) return;
+    if (th2()) { tick2(); return; }
     int st = state_index(s_clk.state);
     uint16_t col = st_col(st);
     if (s_land) {
@@ -1478,8 +2052,6 @@ void ui_draw_wifi(const net_status_t *net)
 {
     int key = static_key();
     if (key != s_skey) build_static();
-    else if (s_st) memcpy(s_fb, s_st, (size_t)W * H * sizeof(uint16_t));
-    mark_rows(0, H);
     dyn_wifi(net, s_land);
 }
 
@@ -1504,7 +2076,8 @@ void ui_set_theme(ui_theme_t t)
     s_theme = t;
     s_skey = -1;
     if (s_fb) memset(s_fb, 0, (size_t)s_fbw * s_fbh * sizeof(uint16_t));
-    ESP_LOGI(TAG, "theme -> %s", t == UI_THEME_NEUMO ? "NEUMO" : "NEON");
+    ESP_LOGI(TAG, "theme -> %s", t == UI_THEME_NEUMO ? "NEUMO" : (t == UI_THEME_NEON ? "NEON" :
+             (t == UI_THEME_DAWN ? "DAWN" : "DUSK")));
 }
 ui_theme_t ui_theme(void) { return s_theme; }
 
@@ -1522,6 +2095,28 @@ static void hit_blocks(hit_t *h, int *n)
         // 返回：状态卡连同底部空白整片可点，怎么点都能回主屏
         if (s_land) HIT_PUT(L_WIFI_BACK, 100);
         else        HIT_PUT(P_WIFI_BACK, 100);
+        *n = k; return;
+    }
+    if (th2()) {
+        if (s_land) {
+            HIT_PUT(R2_CLK_HIT, BLK_CLOCK);
+            HIT_PUT(R2_TODAY, BLK_TODAY);
+            HIT_PUT(R2_TMR, BLK_TOMORROW);
+            HIT_PUT(R2_CORE, BLK_COUNTDOWN);
+            HIT_PUT(R2_DAYS, BLK_RETIRE_DAYS);
+            HIT_PUT(R2_YEAR, BLK_RETIRE_YEARS);
+            HIT_PUT(R2_HOUR, BLK_RETIRE_HOURS);
+            HIT_PUT(R2_WIFI_HIT, 101);
+        } else {
+            HIT_PUT(Q2_CLK, BLK_CLOCK);
+            HIT_PUT(Q2_TODAY, BLK_TODAY);
+            HIT_PUT(Q2_TMR, BLK_TOMORROW);
+            HIT_PUT(Q2_CORE, BLK_COUNTDOWN);
+            HIT_PUT(Q2_DAYS, BLK_RETIRE_DAYS);
+            HIT_PUT(Q2_YEAR, BLK_RETIRE_YEARS);
+            HIT_PUT(Q2_HOUR, BLK_RETIRE_HOURS);
+            HIT_PUT(Q2_WIFI_HIT, 101);
+        }
         *n = k; return;
     }
     if (s_land) {

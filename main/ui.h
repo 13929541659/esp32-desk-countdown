@@ -1,4 +1,4 @@
-// ui.h —— 双主题（NEON PULSE 霓虹 / NEUMORPHIC 拟态）× 双版式（竖 240x320 / 横 320x240）
+// ui.h —— 四主题（暮色湖面深色 / 日出云海浅色 / 霓虹 / 拟态）× 双版式（竖 240x320 / 横 320x240）
 #pragma once
 #include <stdbool.h>
 #include "clock.h"
@@ -11,8 +11,10 @@ typedef enum {
 } ui_screen_t;
 
 typedef enum {
-    UI_THEME_NEON = 0,      // 深色赛博霓虹
-    UI_THEME_NEUMO = 1,     // 浅色拟态（凸凹柔光）
+    UI_THEME_DUSK = 0,      // 暮色湖面（深色，默认）—— 三段分色环形上班进度
+    UI_THEME_DAWN = 1,      // 日出云海（浅色）
+    UI_THEME_NEON = 2,      // 老：深空赛博霓虹（线性能量条）
+    UI_THEME_NEUMO = 3,     // 老：暗色拟态
     UI_THEME_COUNT
 } ui_theme_t;
 
