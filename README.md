@@ -43,21 +43,17 @@
 
 ## 界面
 
-新主题（三段分色环）：图是按固件实际像素寸法 1:1 排版的**设计稿渲染**，真机效果与此一致；
+四套主题 **各带竖版（240×320）与横版（320×240）**，同一套配色两套版式，随时长按 BOOT 切换：
 
-| 暮色湖面 · 竖版（默认） | 暮色湖面 · 横版 |
-|---|---|
-| ![dusk portrait](docs/images/ui-dusk-portrait.png) | ![dusk landscape](docs/images/ui-dusk-landscape.png) |
-| **日出云海 · 竖版** | **日出云海 · 横版** |
-| ![dawn portrait](docs/images/ui-dawn-portrait.png) | ![dawn landscape](docs/images/ui-dawn-landscape.png) |
+| 主题 | 竖版 | 横版 |
+|---|---|---|
+| **暮色湖面**（默认，深色） | <img src="docs/images/ui-dusk-portrait.png" width="200"> | <img src="docs/images/ui-dusk-landscape.png" width="266"> |
+| **日出云海**（浅色） | <img src="docs/images/ui-dawn-portrait.png" width="200"> | <img src="docs/images/ui-dawn-landscape.png" width="266"> |
+| **霓虹** NEON PULSE | <img src="docs/images/ui-neon-portrait.png" width="200"> | <img src="docs/images/ui-neon-landscape.png" width="266"> |
+| **拟态** NEUMO | <img src="docs/images/ui-neumo-portrait.png" width="200"> | <img src="docs/images/ui-neumo-landscape.png" width="266"> |
 
-老主题：真机帧缓冲回读，未做任何美化（就是你眼睛看到的那一帧）：
-
-| 霓虹 · 竖版 | 霓虹 · 横版 |
-|---|---|
-| ![neon portrait](docs/images/ui-neon-portrait.png) | ![neon landscape](docs/images/ui-neon-landscape.png) |
-| **拟态 · 竖版** | **拟态 · 横版** |
-| ![neumo portrait](docs/images/ui-neumo-portrait.png) | ![neumo landscape](docs/images/ui-neumo-landscape.png) |
+> 暮色湖面 / 日出云海是按固件实际像素寸法 1:1 排版的**设计稿渲染**；霓虹 / 拟态是真机帧缓冲回读，未做任何美化（就是你眼睛看到的那一帧）。
+> 板上显示的名字、城市、退休日期、WiFi 均为示例或已脱敏值。
 
 网页配置页（手机打开就是这个样子）:
 
