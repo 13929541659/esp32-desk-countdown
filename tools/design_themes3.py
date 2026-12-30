@@ -254,9 +254,9 @@ def portrait(key, raw=False):
               mix(p["ink3"], SEGS[key][2][1], 0.30 + i * 0.22))
 
     cv.card(6, 64, 234, 210, r=14)
-    ring_seg(cv, 120, 104, 39, 31.5, PROG, key, dark=dark)
-    cv.text(120, 98, "%d%%" % round(PROG * 100), nf(25, "Bold Condensed"), SEGS[key][2][1], anchor="mm")
-    cv.text(120, 115, STATE, cf(9), p["ink2"], anchor="mm")
+    ring_seg(cv, 120, 101, 36, 26, PROG, key, dark=dark)
+    cv.text(120, 95, "%d%%" % round(PROG * 100), nf(25, "Bold Condensed"), SEGS[key][2][1], anchor="mm")
+    cv.text(120, 111, STATE, cf(9), p["ink2"], anchor="mm")
     a, b, c = seg_pcts()
     legend(cv, 120, 150, [(SEGS[key][0][1], "上午 %d" % a),
                           (SEGS[key][1][1], "午休 %d" % b),
@@ -304,14 +304,14 @@ def landscape(key):
     cv.text(160, 15, CLK, nf(21, "Bold SemiCondensed"), p["ink"], anchor="mm")
 
     cv.card(6, 26, 150, 168, r=13)
-    ring_seg(cv, 78, 80, 31, 25, PROG, key, dark=dark)
-    cv.text(78, 75, "%d%%" % round(PROG * 100), nf(20, "Bold Condensed"), SEGS[key][2][1], anchor="mm")
-    cv.text(78, 89, STATE, cf(8), p["ink2"], anchor="mm")
+    ring_seg(cv, 78, 74, 31, 23, PROG, key, dark=dark)
+    cv.text(78, 69, "%d%%" % round(PROG * 100), nf(20, "Bold Condensed"), SEGS[key][2][1], anchor="mm")
+    cv.text(78, 81, STATE, cf(8), p["ink2"], anchor="mm")
     a, b, c = seg_pcts()
-    legend(cv, 78, 119, [(SEGS[key][0][1], "上午%d" % a),
+    legend(cv, 78, 117, [(SEGS[key][0][1], "上午%d" % a),
                          (SEGS[key][1][1], "午休%d" % b),
                          (SEGS[key][2][1], "下午%d" % c)], fpx=8, dot=2.0, gap=2.6)
-    cv.text(78, 140, CD, nf(17, "Bold SemiCondensed"), SEGS[key][2][1], anchor="mm")
+    cv.text(78, 137, CD, nf(17, "Bold SemiCondensed"), SEGS[key][2][1], anchor="mm")
     cv.text(16, 156, "距下班", cf(8), p["ink3"])
     cv.text(140, 156, "今天 17:30", cf(8), p["ink3"], anchor="rm")
 
@@ -361,3 +361,4 @@ if __name__ == "__main__":
         canvas.paste(z, (pad + i * (zw + pad), top))
     canvas.save(os.path.join(OUT, "新主题_环形特写.png"))
     print("zoom ok")
+

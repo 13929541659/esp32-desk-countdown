@@ -1053,11 +1053,11 @@ static void static_port(int st)
 #define Q2_RCX 120
 #define Q2_RCY 101
 #define Q2_RO  36
-#define Q2_RI  29
+#define Q2_RI  26
 #define R2_RCX 78
 #define R2_RCY 74
 #define R2_RO  31
-#define R2_RI  25
+#define R2_RI  23
 
 
 static void static_land(int st)
@@ -1834,16 +1834,25 @@ static void dial2(int cx, int cy, int ro, int ri, bool land)
     ring2(cx, cy, ro, ri, prog);
 
     // 中心：总百分比 + 当前时段名
+    // 注意：AS 系列点阵面只收了数字和 : . - ° 等 15 个字形，没有 '%'（会画成空白），
+    //      百分号改从 CN11 面取（GB2312 全字符面里含 '%'）
     char pc[8];
-    snprintf(pc, sizeof(pc), "%d%%", (int)(prog * 100.0f + 0.5f));
+    snprintf(pc, sizeof(pc), "%d", (int)(prog * 100.0f + 0.5f));
     float f1 = s2_f1x1000 / 1000.0f, f2 = s2_f2x1000 / 1000.0f;
     int si = (prog < f1) ? 0 : ((prog < f2) ? 1 : 2);
     const uint16_t *c2 = seg2_cols(si, k);
+    int wp = tw("%", FACE_CN11);
     if (land) {
-        t_cm(cx, cy - 5, pc, FACE_AS17, c2[1]);
+        int wn = tw(pc, FACE_AS17);
+        int x0 = cx - (wn + wp) / 2;
+        t_lm(x0, cy - 5, pc, FACE_AS17, c2[1]);
+        t_lm(x0 + wn + 1, cy - 1, "%", FACE_CN11, c2[1]);
         t_cm(cx, cy + 7, STATE_CN[st], FACE_CN10, k->ink3);
     } else {
-        t_cm(cx, cy - 6, pc, FACE_AS20, c2[1]);
+        int wn = tw(pc, FACE_AS20);
+        int x0 = cx - (wn + wp) / 2;
+        t_lm(x0, cy - 6, pc, FACE_AS20, c2[1]);
+        t_lm(x0 + wn + 1, cy + 0, "%", FACE_CN11, c2[1]);
         t_cm(cx, cy + 10, STATE_CN[st], FACE_CN10, k->ink3);
     }
     // 图例（在环下方，环外缘与图例顶留缝）
@@ -2228,3 +2237,4 @@ void ui_dump_frame(void)
     fflush(stdout);
     esp_log_level_set("*", ESP_LOG_INFO);
 }
+
