@@ -20,5 +20,5 @@ void tts_warm(void);
 // 整点提示音「嘟」（约 150ms）；正在播报时返回 false（由调用方稍后重试）。
 bool tts_beep(void);
 
-// 通用提示音：任意频率（100~4000Hz）/时长（30~400ms），同样在播报中返回 false。
+// 通用提示音：任意频率（100~4000Hz）/时长（30~150ms），同样在播报中返回 false。
 bool tts_beep_f(int freq_hz, int ms);

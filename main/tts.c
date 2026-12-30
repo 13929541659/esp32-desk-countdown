@@ -533,7 +533,7 @@ bool tts_beep_f(int freq_hz, int ms)
     if (freq_hz < 100) freq_hz = 100;
     if (freq_hz > 4000) freq_hz = 4000;
     if (ms < 30) ms = 30;
-    if (ms > 400) ms = 400;
+    if (ms > 150) ms = 150;                 // tone[] 按 150ms@16kHz 开，不让它越界
     if (!bsp_codec_set_rate(AUDIO_RATE)) return false;
     static int16_t tone[2400];
     const int sr = AUDIO_RATE;
