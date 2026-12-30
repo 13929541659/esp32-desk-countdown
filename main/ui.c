@@ -1051,13 +1051,13 @@ static void static_port(int st)
 
 // 环几何（外缘与图例/文字之间留足空隙，避免环内文字压弧）
 #define Q2_RCX 120
-#define Q2_RCY 101
-#define Q2_RO  36
-#define Q2_RI  26
+#define Q2_RCY 112
+#define Q2_RO  43
+#define Q2_RI  33
 #define R2_RCX 78
 #define R2_RCY 74
-#define R2_RO  31
-#define R2_RI  23
+#define R2_RO  42
+#define R2_RI  32
 
 
 static void static_land(int st)
@@ -1595,16 +1595,6 @@ static float prog2(void)
     if (v > 1.0f) v = 1.0f;
     return v;
 }
-static int seg2_pct(int i, float prog)
-{
-    int a = (i == 0) ? 0 : (i == 1 ? s2_f1x1000 : s2_f2x1000);
-    int b = (i == 0) ? s2_f1x1000 : (i == 1 ? s2_f2x1000 : 1000);
-    if (b <= a) return 0;
-    float v = (prog * 1000.0f - (float)a) / (float)(b - a);
-    if (v < 0.0f) v = 0.0f;
-    if (v > 1.0f) v = 1.0f;
-    return (int)(v * 100.0f + 0.5f);
-}
 static inline const uint16_t *seg2_cols(int i, const skin_t *k)
 {
     return i == 0 ? k->s1 : (i == 1 ? k->s2 : k->s3);
@@ -1676,41 +1666,6 @@ static void ring2(int cx, int cy, int ro, int ri, float prog)
         const uint16_t *c2 = seg2_cols(se, k);
         uint16_t base = (e == 0) ? c2[0] : c2[1];
         dot2(px, py, rad, mix565(base, k->ink, 90), k->dark ? rgb565(232, 244, 255) : rgb565(255, 255, 255));
-    }
-}
-
-// 环下方三色图例：compact=true 用单字（横版窄卡）
-static void legend2(int cx, int y, bool compact, float prog)
-{
-    const skin_t *k = skin();
-    static const char *LB[3] = { "上午", "午休", "下午" };
-    static const char *LS[3] = { "上", "午", "下" };
-    char num[3][8];
-    int pc[3];
-    for (int i = 0; i < 3; i++) {
-        pc[i] = seg2_pct(i, prog);
-        snprintf(num[i], sizeof(num[i]), "%d", pc[i]);
-    }
-    int wl[3], wn[3], dm = compact ? 5 : 6, gap = compact ? 6 : 8;
-    int total = 0;
-    for (int i = 0; i < 3; i++) {
-        wl[i] = tw(compact ? LS[i] : LB[i], FACE_CN10);
-        wn[i] = tw(num[i], FACE_AS9);
-        total += dm * 2 + 2 + wl[i] + 2 + wn[i];
-        if (i) total += gap;
-    }
-    int x = cx - total / 2;
-    for (int i = 0; i < 3; i++) {
-        const uint16_t *c2 = seg2_cols(i, k);
-        if (i) x += gap;
-        for (int dy = -dm / 2; dy <= dm / 2; dy++)
-            for (int dx = -dm / 2; dx <= dm / 2; dx++)
-                if (dx * dx + dy * dy <= (dm / 2) * (dm / 2)) fb_blend(x + dm / 2 + dx, y + dy, c2[1], 255);
-        x += dm + 2;
-        t_lm(x, y, compact ? LS[i] : LB[i], FACE_CN10, k->ink2);
-        x += wl[i] + 2;
-        t_lm(x, y, num[i], FACE_AS9, k->ink3);
-        x += wn[i];
     }
 }
 
@@ -1843,25 +1798,17 @@ static void dial2(int cx, int cy, int ro, int ri, bool land)
     const uint16_t *c2 = seg2_cols(si, k);
     int wp = tw("%", FACE_CN11);
     if (land) {
-        int wn = tw(pc, FACE_AS17);
-        int x0 = cx - (wn + wp) / 2;
-        t_lm(x0, cy - 5, pc, FACE_AS17, c2[1]);
-        t_lm(x0 + wn + 1, cy - 1, "%", FACE_CN11, c2[1]);
-        t_cm(cx, cy + 7, STATE_CN[st], FACE_CN10, k->ink3);
-    } else {
         int wn = tw(pc, FACE_AS20);
         int x0 = cx - (wn + wp) / 2;
         t_lm(x0, cy - 6, pc, FACE_AS20, c2[1]);
-        t_lm(x0 + wn + 1, cy + 0, "%", FACE_CN11, c2[1]);
-        t_cm(cx, cy + 10, STATE_CN[st], FACE_CN10, k->ink3);
-    }
-    // 图例（在环下方，环外缘与图例顶留缝）
-    if (land) {
-        restore(8, 107, 148, 123);
-        legend2(cx, 117, true, prog);
+        t_lm(x0 + wn + 1, cy - 1, "%", FACE_CN11, c2[1]);
+        t_cm(cx, cy + 11, STATE_CN[st], FACE_CN10, k->ink3);
     } else {
-        restore(8, 141, 232, 157);
-        legend2(120, 150, false, prog);
+        int wn = tw(pc, FACE_AS22);
+        int x0 = cx - (wn + wp) / 2;
+        t_lm(x0, cy - 8, pc, FACE_AS22, c2[1]);
+        t_lm(x0 + wn + 1, cy - 3, "%", FACE_CN11, c2[1]);
+        t_cm(cx, cy + 13, STATE_CN[st], FACE_CN12, k->ink3);
     }
 }
 
