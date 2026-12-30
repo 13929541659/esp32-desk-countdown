@@ -137,6 +137,7 @@ const char *const g_voice_text[V_CLIP_COUNT] = {
     "个月",
     "现在是",
     "点",
+    "音色切换好了",
     "晴",
     "多云",
     "阴",

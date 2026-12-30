@@ -11,6 +11,7 @@
 #include "clock.h"
 #include "tts.h"
 #include "voice.h"
+#include "gen/voice_defs.h"
 #include "timekeep.h"
 #include "bsp/bsp_disp.h"
 #include "bsp/bsp_touch.h"
@@ -95,11 +96,13 @@ static void boot_btn_init(void)
     gpio_config(&cfg);
 }
 // 返回：0=无 1=单击（切主题，抬起即生效） 3=长按≥700ms（切音色） 4=长按≥1800ms（切横竖）
+//       5/6=按住期间刚到 700ms / 1800ms 档（只用来打一声短提示音，动作仍在抬手时做）
 static int boot_btn_scan(void)
 {
     static bool raw = false, stable = false;
     static int deb = 0;
     static TickType_t t_press = 0;
+    static int beeped = 0;                     // 0 未提示 / 1 已提示 700ms / 2 已提示 1800ms
     int ev = 0;
     bool now_down = (gpio_get_level((gpio_num_t)BTN_BOOT) == 0);
     if (now_down != raw) { raw = now_down; deb = 0; }
@@ -108,12 +111,20 @@ static int boot_btn_scan(void)
         stable = raw;
         if (stable) {
             t_press = xTaskGetTickCount();
+            beeped = 0;
         } else {
             int dur = (int)(xTaskGetTickCount() - t_press) * portTICK_PERIOD_MS;
             if (dur >= 1800) { ev = 4; ESP_LOGI(TAG, "BOOT hold %d ms -> land/port", dur); }
             else if (dur >= 700) { ev = 3; ESP_LOGI(TAG, "BOOT long %d ms -> voice", dur); }
             else if (dur >= BTN_TAP_MIN_MS) { ev = 1; ESP_LOGI(TAG, "BOOT tap %d ms -> theme", dur); }
+            beeped = 0;
         }
+    }
+    // 按住不放时，每越过一个档位就给一声短提示音，松手前就知道"按够了"
+    if (stable && beeped < 2) {
+        int dur = (int)(xTaskGetTickCount() - t_press) * portTICK_PERIOD_MS;
+        if (beeped < 1 && dur >= 700) { beeped = 1; ev = 5; }
+        if (beeped < 2 && dur >= 1800) { beeped = 2; ev = 6; }
     }
     return ev;
 }
@@ -249,12 +260,18 @@ void app_main(void)
         if (bev == 1) {
             apply_look(s_theme + 1, s_land, true);
             dirty = true;
+        } else if (bev == 5) {
+            tts_beep_f(1240, 80);                 // 已按到 0.7s：音色档就绪
+        } else if (bev == 6) {
+            tts_beep_f(1240, 70);                 // 已按到 1.8s：横竖档就绪（一高一低两声）
+            tts_beep_f(830, 90);
         } else if (bev == 3) {
-            // 长按切音色：换包并立刻用新音色播报一次，抬手就能听出区别
+            // 长按切音色：换包后只播一句"音色切换好了"，用新音色念，短且能听出区别
             int np = (voice_pack() + 1) % voice_pack_count();
             voice_set_pack(np);
             ESP_LOGI(TAG, "voice pack -> %d %s", np, voice_pack_name(np));
-            ui_handle_tap(s_land ? 78 : 120, s_land ? 90 : 150);
+            static const uint16_t vok[1] = { V_S_VOICE_OK };
+            tts_speak_plan(NULL, vok, 1);
             dirty = true;
         } else if (bev == 4) {
             apply_look(s_theme, !s_land, true);
@@ -274,7 +291,7 @@ void app_main(void)
                 else if (c == 'e') apply_look(s_theme + 1, s_land, false);
                 else if (c == 'p') ui_handle_tap(s_land ? 78 : 120, s_land ? 90 : 150);  // 调试：模拟点按倒计时块
         else if (c == 'q') ui_handle_tap(s_land ? 66 : 72, s_land ? 210 : 266);   // 调试：模拟点按左下角退休天块
-                else if (c == 'v') { int np = (voice_pack() + 1) % voice_pack_count(); voice_set_pack(np); ESP_LOGI(TAG, "voice pack -> %d %s", np, voice_pack_name(np)); }  // 调试：切音色
+                else if (c == 'v') { int np = (voice_pack() + 1) % voice_pack_count(); voice_set_pack(np); ESP_LOGI(TAG, "voice pack -> %d %s", np, voice_pack_name(np)); static const uint16_t vok[1] = { V_S_VOICE_OK }; tts_speak_plan(NULL, vok, 1); }  // 调试：切音色并试听
                 s_dump_req = true;
                 dirty = true;
             }

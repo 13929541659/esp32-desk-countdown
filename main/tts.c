@@ -524,15 +524,22 @@ bool tts_speak_plan(const char *text, const uint16_t *clips, int nclips)
 bool tts_busy(void) { return s_busy; }
 
 // 整点提示音：880Hz 正弦「嘟」150ms，带柔和的起落包络（幅度约 -11dBFS）
-bool tts_beep(void)
+bool tts_beep(void) { return tts_beep_f(880, 150); }
+
+// 通用提示音：任意频率/时长，包络同上（长按档位到点的即时反馈用它）
+bool tts_beep_f(int freq_hz, int ms)
 {
     if (s_busy) return false;
+    if (freq_hz < 100) freq_hz = 100;
+    if (freq_hz > 4000) freq_hz = 4000;
+    if (ms < 30) ms = 30;
+    if (ms > 400) ms = 400;
     if (!bsp_codec_set_rate(AUDIO_RATE)) return false;
     static int16_t tone[2400];
     const int sr = AUDIO_RATE;
-    const int n = sr * 150 / 1000;
+    const int n = sr * ms / 1000;
     const int att = sr * 10 / 1000;
-    const float w = 6.2831853f * 880.0f / (float)sr;
+    const float w = 6.2831853f * (float)freq_hz / (float)sr;
     for (int i = 0; i < n; i++) {
         float env = (i < att) ? (float)i / (float)att
                               : 1.0f - (float)(i - att) / (float)(n - att);
