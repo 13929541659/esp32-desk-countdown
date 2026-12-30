@@ -1280,71 +1280,196 @@ static void draw_footer(const net_status_t *net, uint16_t col, bool land)
              s_clk.retire_y, s_clk.retire_m, s_clk.retire_d);
     t_rm(land ? 312 : 232, y, tgt, FACE_AS8, c_txt3());
 }
-// 播报区块高亮：霓虹=荧光外扩；拟态=圆角柔光，不混用切角
-static void draw_speaking(int blk, uint16_t col, bool land)
+// ---------------------------------------------------------------------------
+// 播报高亮：每帧"擦边带 → 重描边 → 光斑绕一圈"，播报结束后整条框擦净
+// 只擦描边所在的窄边带（±4px），不碰卡片内部，所以不会把动态数字刷回静态旧值
+// ---------------------------------------------------------------------------
+#define HL_GAP   4
+#define HL_MIN_R 8
+typedef struct { int x0, y0, x1, y1, r, cut, m; } fbox_t;
+static fbox_t s_hl_box;
+static int s_hl_blk = BLK_NONE;
+static int s_hl_phase = 0;
+
+// 区块 → 外框几何（全部取自布局宏，布局改了自动跟随）
+static bool frame_box(int blk, bool land, fbox_t *b)
 {
-    if (blk == BLK_NONE) return;
-    // 新主题（暮色湖面/日出云海）：圆角描边 + 两层柔光，同样取自布局宏
-    if (th2()) {
-        int x0 = 6, y0 = 64, x1 = 234, y1 = 210, r = 14;
+    if (blk == BLK_NONE) return false;
+    b->cut = 8; b->m = 2 | 8; b->r = 10;
+    if (th2()) {                            // 新主题：圆角描边
+        b->cut = 0; b->m = 0;
         if (land) {
             switch (blk) {
-            case BLK_CLOCK:        { int q[4] = { R2_CLK_HIT }; x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 8;  break; }
-            case BLK_TODAY:        { int q[4] = { R2_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
-            case BLK_TOMORROW:     { int q[4] = { R2_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
-            case BLK_COUNTDOWN:    { int q[4] = { R2_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
-            case BLK_RETIRE_DAYS:  { int q[4] = { R2_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
-            case BLK_RETIRE_YEARS: { int q[4] = { R2_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
-            default:               { int q[4] = { R2_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 13; break; }
+            case BLK_CLOCK:        { int q[4] = { R2_CLK_HIT }; b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 8;  break; }
+            case BLK_TODAY:        { int q[4] = { R2_TODAY };   b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
+            case BLK_TOMORROW:     { int q[4] = { R2_TMR };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
+            case BLK_COUNTDOWN:    { int q[4] = { R2_CORE };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
+            case BLK_RETIRE_DAYS:  { int q[4] = { R2_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
+            case BLK_RETIRE_YEARS: { int q[4] = { R2_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
+            default:               { int q[4] = { R2_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 13; break; }
             }
         } else {
             switch (blk) {
-            case BLK_CLOCK:        { int q[4] = { Q2_CLK };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
-            case BLK_TODAY:        { int q[4] = { Q2_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
-            case BLK_TOMORROW:     { int q[4] = { Q2_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
-            case BLK_COUNTDOWN:    { int q[4] = { Q2_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 14; break; }
-            case BLK_RETIRE_DAYS:  { int q[4] = { Q2_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
-            case BLK_RETIRE_YEARS: { int q[4] = { Q2_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
-            default:               { int q[4] = { Q2_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; r = 12; break; }
+            case BLK_CLOCK:        { int q[4] = { Q2_CLK };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
+            case BLK_TODAY:        { int q[4] = { Q2_TODAY };   b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
+            case BLK_TOMORROW:     { int q[4] = { Q2_TMR };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
+            case BLK_COUNTDOWN:    { int q[4] = { Q2_CORE };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 14; break; }
+            case BLK_RETIRE_DAYS:  { int q[4] = { Q2_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
+            case BLK_RETIRE_YEARS: { int q[4] = { Q2_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
+            default:               { int q[4] = { Q2_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->r = 12; break; }
             }
         }
-        for (int kk = 3; kk >= 1; kk--)
-            rr_edge(x0 - kk, y0 - kk, x1 + kk, y1 + kk, r + kk, 0, 0, col, (uint8_t)(46 - kk * 11));
-        rr_edge(x0, y0, x1, y1, r, 0, 0, col, 205);
-        return;
+        return true;
     }
-    // 全部取自布局宏：布局改了高亮框自动跟随，不会再漂
-    int x0 = 8, y0 = 0, x1 = 230, y1 = 0, cut = 8, m = 2 | 8;
-    if (land) {
+    if (land) {                             // 老主题：切角卡片
         switch (blk) {
-        case BLK_CLOCK:        { int q[4] = { L_CLK_X0, L_CLK_Y0, L_CLK_X1, L_CLK_Y1 }; x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 8;  break; }
-        case BLK_TODAY:        { int q[4] = { L_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 8;  break; }
-        case BLK_TOMORROW:     { int q[4] = { L_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 8;  m = 1 | 4; break; }
-        case BLK_COUNTDOWN:    { int q[4] = { L_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 12; break; }
-        case BLK_RETIRE_DAYS:  { int q[4] = { L_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 10; break; }
-        case BLK_RETIRE_YEARS: { int q[4] = { L_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 7;  m = 1 | 4; break; }
-        default:               { int q[4] = { L_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 7;  m = 1 | 4; break; }
+        case BLK_CLOCK:        { int q[4] = { L_CLK_X0, L_CLK_Y0, L_CLK_X1, L_CLK_Y1 }; b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  break; }
+        case BLK_TODAY:        { int q[4] = { L_TODAY };   b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  break; }
+        case BLK_TOMORROW:     { int q[4] = { L_TMR };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  b->m = 1 | 4; break; }
+        case BLK_COUNTDOWN:    { int q[4] = { L_CORE };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 12; break; }
+        case BLK_RETIRE_DAYS:  { int q[4] = { L_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 10; break; }
+        case BLK_RETIRE_YEARS: { int q[4] = { L_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
+        default:               { int q[4] = { L_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
         }
     } else {
         switch (blk) {
-        case BLK_CLOCK:        { int q[4] = { P_CLK_X0, P_CLK_Y0, P_CLK_X1, P_CLK_Y1 }; x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 10; break; }
-        case BLK_TODAY:        { int q[4] = { P_TODAY };   x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 8;  break; }
-        case BLK_TOMORROW:     { int q[4] = { P_TMR };     x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 8;  m = 1 | 4; break; }
-        case BLK_COUNTDOWN:    { int q[4] = { P_CORE };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 12; break; }
-        case BLK_RETIRE_DAYS:  { int q[4] = { P_DAYS };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 10; break; }
-        case BLK_RETIRE_YEARS: { int q[4] = { P_YEAR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 7;  m = 1 | 4; break; }
-        default:               { int q[4] = { P_HOUR };    x0=q[0]; y0=q[1]; x1=q[2]; y1=q[3]; cut = 7;  m = 1 | 4; break; }
+        case BLK_CLOCK:        { int q[4] = { P_CLK_X0, P_CLK_Y0, P_CLK_X1, P_CLK_Y1 }; b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 10; break; }
+        case BLK_TODAY:        { int q[4] = { P_TODAY };   b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  break; }
+        case BLK_TOMORROW:     { int q[4] = { P_TMR };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  b->m = 1 | 4; break; }
+        case BLK_COUNTDOWN:    { int q[4] = { P_CORE };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 12; break; }
+        case BLK_RETIRE_DAYS:  { int q[4] = { P_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 10; break; }
+        case BLK_RETIRE_YEARS: { int q[4] = { P_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
+        default:               { int q[4] = { P_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
         }
     }
-    if (neu()) {
-        int r = cut + 2;                      // 拟态：比卡片圆角大 2px，贴合成柔光
-        for (int k = 3; k >= 1; k--) rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, r, 0, 0, col, (uint8_t)(52 - k * 8));
-        rr_edge(x0, y0, x1, y1, r, 0, 0, col, 210);
-        rr_edge(x0 - 1, y0 - 1, x1 + 1, y1 + 1, r + 1, 0, 0, col, 110);
+    b->r = b->cut + 2;                      // 拟态柔光比卡片圆角大 2px
+    return true;
+}
+
+// 只擦描边所在的边带 + 四角块，卡片内部一个像素都不动
+// 边带宽度必须 >= 光斑半径（4px），否则光斑在描边内侧的半边会留下残点
+static void frame_clear(const fbox_t *b)
+{
+    int x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
+    int g = HL_GAP;                              // 4
+    int c = (b->cut > b->r ? b->cut : b->r) + g + 2;
+    restore(x0, y0 - g, x1 + 1, y0 + g + 1);     // 上带（整宽，与角块重叠无妨）
+    restore(x0, y1 - g, x1 + 1, y1 + g + 1);     // 下带
+    restore(x0 - g, y0 + g + 1, x0 + g + 1, y1 - g);   // 左带
+    restore(x1 - g, y0 + g + 1, x1 + g + 1, y1 - g);   // 右带
+    restore(x0 - g, y0 - g, x0 + c, y0 + c);           // 四角弧段
+    restore(x1 - c, y0 - g, x1 + g + 1, y0 + c);
+    restore(x0 - g, y1 - c, x0 + c, y1 + g + 1);
+    restore(x1 - c, y1 - c, x1 + g + 1, y1 + g + 1);
+}
+
+// 描边（霓虹=荧光外扩；拟态=圆角柔光；新主题=圆角柔光）
+static void frame_glow(const fbox_t *b, uint16_t col)
+{
+    int x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
+    if (th2()) {
+        for (int k = 3; k >= 1; k--)
+            rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, b->r + k, 0, 0, col, (uint8_t)(46 - k * 11));
+        rr_edge(x0, y0, x1, y1, b->r, 0, 0, col, 205);
+    } else if (neu()) {
+        for (int k = 3; k >= 1; k--)
+            rr_edge(x0 - k, y0 - k, x1 + k, y1 + k, b->r, 0, 0, col, (uint8_t)(52 - k * 8));
+        rr_edge(x0, y0, x1, y1, b->r, 0, 0, col, 210);
+        rr_edge(x0 - 1, y0 - 1, x1 + 1, y1 + 1, b->r + 1, 0, 0, col, 110);
     } else {
-        neon_frame(x0, y0, x1, y1, cut, m, col, 3);   // 霓虹：与卡片同切角同掩码
+        neon_frame(x0, y0, x1, y1, b->cut, b->m, col, 3);
     }
 }
+
+// 沿圆角矩形周长取点：t=0 从上边左端起，顺时针一圈回到自己
+static void frame_point(const fbox_t *b, int t, int *px, int *py)
+{
+    int x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
+    int w = x1 - x0, h = y1 - y0;
+    int r = b->r;
+    if (r * 2 > w - 4) r = (w - 4) / 2;
+    if (r * 2 > h - 4) r = (h - 4) / 2;
+    if (r < HL_MIN_R) r = HL_MIN_R;
+    float arc = 1.5707963f * (float)r;
+    float total = 2.0f * (float)(w - 2 * r) + 2.0f * (float)(h - 2 * r) + 4.0f * arc;
+    float p = total * (float)(t % 1000) / 1000.0f;
+    float seg = (float)(w - 2 * r);
+    if (p < seg) { *px = x0 + r + (int)p; *py = y0; return; }
+    p -= seg;
+    if (p < arc) { float a = -1.5707963f + p / (float)r;
+        *px = x1 - r + (int)(cosf(a) * (float)r + 0.5f); *py = y0 + r + (int)(sinf(a) * (float)r + 0.5f); return; }
+    p -= arc;
+    seg = (float)(h - 2 * r);
+    if (p < seg) { *px = x1; *py = y0 + r + (int)p; return; }
+    p -= seg;
+    if (p < arc) { float a = p / (float)r;
+        *px = x1 - r + (int)(cosf(a) * (float)r + 0.5f); *py = y1 - r + (int)(sinf(a) * (float)r + 0.5f); return; }
+    p -= arc;
+    seg = (float)(w - 2 * r);
+    if (p < seg) { *px = x1 - r - (int)p; *py = y1; return; }
+    p -= seg;
+    if (p < arc) { float a = 1.5707963f + p / (float)r;
+        *px = x0 + r + (int)(cosf(a) * (float)r + 0.5f); *py = y1 - r + (int)(sinf(a) * (float)r + 0.5f); return; }
+    p -= arc;
+    seg = (float)(h - 2 * r);
+    if (p < seg) { *px = x0; *py = y1 - r - (int)p; return; }
+    p -= arc;
+    float a = 3.1415926f + p / (float)r;
+    *px = x0 + r + (int)(cosf(a) * (float)r + 0.5f);
+    *py = y0 + r + (int)(sinf(a) * (float)r + 0.5f);
+}
+
+// 光斑：中心提亮到接近白，外圈回落到主题色
+// 只画贴边的那部分（距某条边 <= HL_GAP 且不冲出外扩框），保证完全落在
+// frame_clear 的擦除带里 —— 否则光斑内侧半边会在播报结束后留残点
+static void spark(const fbox_t *b, int x, int y, uint16_t col, int bright)
+{
+    uint16_t hot = mix565(col, rgb565(255, 255, 255), 175);
+    int rad = 4, g = HL_GAP;
+    int xa = b->x0 - g, xb = b->x1 + g, ya = b->y0 - g, yb = b->y1 + g;
+    for (int dy = -rad; dy <= rad; dy++)
+        for (int dx = -rad; dx <= rad; dx++) {
+            int px = x + dx, py = y + dy;
+            int d2 = dx * dx + dy * dy;
+            if (d2 > rad * rad + 1) continue;
+            if (px < xa || px > xb || py < ya || py > yb) continue;             // 冲出外扩框
+            if (px > b->x0 + g && px < b->x1 - g &&
+                py > b->y0 + g && py < b->y1 - g) continue;                     // 落进卡片内部
+            int a = (bright * (rad * rad + 2 - d2)) / (rad * rad + 2);
+            if (a > 240) a = 240;
+            if (a < 24) continue;
+            uint16_t c = (a >= 190) ? hot : mix565(col, hot, a / 2);
+            fb_blend(px, py, c, a);
+        }
+}
+
+static void draw_speaking(int blk, uint16_t col, bool land)
+{
+    fbox_t b;
+    if (blk == BLK_NONE || !frame_box(blk, land, &b)) {
+        if (s_hl_blk != BLK_NONE) { frame_clear(&s_hl_box); s_hl_blk = BLK_NONE; }
+        return;                              // 播报结束：整条框擦净，回到普通卡片
+    }
+    if (blk != s_hl_blk || b.x0 != s_hl_box.x0 || b.y0 != s_hl_box.y0 ||
+        b.x1 != s_hl_box.x1 || b.y1 != s_hl_box.y1 || b.r != s_hl_box.r) {
+        if (s_hl_blk != BLK_NONE) frame_clear(&s_hl_box);
+        s_hl_box = b;
+        s_hl_blk = blk;
+        s_hl_phase = 0;
+    }
+    frame_clear(&b);                         // 擦上一帧的边与光斑
+    frame_glow(&b, col);                     // 重描边（播报期间一直亮）
+    int px, py;
+    frame_point(&b, s_hl_phase, &px, &py);   // 光斑 + 两段拖尾，串成流星
+    spark(&b, px, py, col, 235);
+    frame_point(&b, s_hl_phase - 14, &px, &py);
+    spark(&b, px, py, col, 110);
+    frame_point(&b, s_hl_phase - 28, &px, &py);
+    spark(&b, px, py, col, 55);
+    s_hl_phase += 30;
+    if (s_hl_phase >= 1000) s_hl_phase -= 1000;
+}
+
 
 
 // 竖版动态
@@ -2184,4 +2309,5 @@ void ui_dump_frame(void)
     fflush(stdout);
     esp_log_level_set("*", ESP_LOG_INFO);
 }
+
 

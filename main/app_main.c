@@ -127,7 +127,7 @@ static void dump_cmd_task(void *arg)
     for (;;) {
         int c = fgetc(stdin);
         if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        if (c == 'd' || c == 'w' || c == 'm' || c == 'l' || c == 't' || c == 'e') s_cmd = (uint8_t)c;
+        if (c == 'd' || c == 'w' || c == 'm' || c == 'l' || c == 't' || c == 'e' || c == 'p') s_cmd = (uint8_t)c;
         else if (c == EOF) vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -263,6 +263,7 @@ void app_main(void)
                 else if (c == 'm') ui_set_screen(UI_MAIN);
                 else if (c == 'l') apply_look(s_theme, !s_land, false);
                 else if (c == 'e') apply_look(s_theme + 1, s_land, false);
+                else if (c == 'p') ui_handle_tap(s_land ? 78 : 120, s_land ? 90 : 150);  // 调试：模拟点按倒计时块
                 s_dump_req = true;
                 dirty = true;
             }
@@ -317,7 +318,7 @@ void app_main(void)
                              (int)net.state != r_net || screen != r_screen || busy != r_busy ||
                              (int)net.time_synced != r_synced || s_dump_req;
             bool need_tick = (centi != r_centi) && (now_t - last_tick) >= pdMS_TO_TICKS(20) && !need_full;
-            bool anim = busy && (now_t - last_draw) >= pdMS_TO_TICKS(150);
+            bool anim = busy && (now_t - last_draw) >= pdMS_TO_TICKS(100);
 
             if (need_full || anim) {
                 last_draw = now_t;
@@ -358,3 +359,4 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
+
