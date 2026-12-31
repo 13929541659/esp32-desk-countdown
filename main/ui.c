@@ -1327,9 +1327,9 @@ static bool frame_box(int blk, bool land, fbox_t *b)
         case BLK_TODAY:        { int q[4] = { L_TODAY };   b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  break; }
         case BLK_TOMORROW:     { int q[4] = { L_TMR };     b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 8;  b->m = 1 | 4; break; }
         case BLK_COUNTDOWN:    { int q[4] = { L_CORE };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 12; break; }
-        case BLK_RETIRE_DAYS:  { int q[4] = { L_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 10; break; }
-        case BLK_RETIRE_YEARS: { int q[4] = { L_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
-        default:               { int q[4] = { L_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3]; b->cut = 7;  b->m = 1 | 4; break; }
+        case BLK_RETIRE_DAYS:  { int q[4] = { L_DAYS };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3] - 2; b->cut = 10; break; }
+        case BLK_RETIRE_YEARS: { int q[4] = { L_YEAR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3] - 2; b->cut = 7;  b->m = 1 | 4; break; }
+        default:               { int q[4] = { L_HOUR };    b->x0=q[0]; b->y0=q[1]; b->x1=q[2]; b->y1=q[3] - 2; b->cut = 7;  b->m = 1 | 4; break; }
         }
     } else {
         switch (blk) {
@@ -1346,21 +1346,67 @@ static bool frame_box(int blk, bool land, fbox_t *b)
     return true;
 }
 
-// 只擦描边所在的边带 + 四角块，卡片内部一个像素都不动
-// 边带宽度必须 >= 光斑半径（4px），否则光斑在描边内侧的半边会留下残点
-static void frame_clear(const fbox_t *b)
+// 播报高亮的擦除：不再从静态层 restore，而是把"画框前"的像素存一份快照，
+// 下一帧原样写回。原因：边带/四角与卡片内容重叠是常态（横版"距退休天"的数字
+// 就贴着卡片左下圆角），从静态层恢复会把那里的动态数字擦成卡片底色，
+// 而 dyn 已经画完不会再补 —— 屏幕上就像"多出一个白框压住了字"。
+// 快照最大约 9.1k 像素（横版整宽卡 306×66），12288 够用。
+#define HL_SNAP_PX 12288
+#define HL_SNAP_RECTS 8
+typedef struct { int16_t x0, y0, x1, y1; int off; } snap_r_t;
+static snap_r_t s_sr[HL_SNAP_RECTS];
+static uint16_t s_snap[HL_SNAP_PX];
+static int s_srn, s_snp;
+
+static void snap_save(int x0, int y0, int x1, int y1)
+{
+    if (!s_fb) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > W) x1 = W;
+    if (y1 > H) y1 = H;
+    if (x1 <= x0 || y1 <= y0) return;
+    int w = x1 - x0, n = w * (y1 - y0);
+    if (s_srn >= HL_SNAP_RECTS || s_snp + n > HL_SNAP_PX) return;
+    s_sr[s_srn].x0 = (int16_t)x0; s_sr[s_srn].y0 = (int16_t)y0;
+    s_sr[s_srn].x1 = (int16_t)x1; s_sr[s_srn].y1 = (int16_t)y1;
+    s_sr[s_srn].off = s_snp;
+    for (int y = y0; y < y1; y++) {
+        memcpy(&s_snap[s_snp], s_fb + y * W + x0, (size_t)w * sizeof(uint16_t));
+        s_snp += w;
+    }
+    s_srn++;
+}
+
+// 把上一帧存下的像素写回，等于擦掉上一帧的描边与光斑
+static void snap_put(void)
+{
+    for (int i = 0; i < s_srn; i++) {
+        int w = s_sr[i].x1 - s_sr[i].x0, off = s_sr[i].off;
+        for (int y = s_sr[i].y0; y < s_sr[i].y1; y++) {
+            memcpy(s_fb + y * W + s_sr[i].x0, &s_snap[off], (size_t)w * sizeof(uint16_t));
+            off += w;
+        }
+        mark_rows(s_sr[i].y0, s_sr[i].y1);
+    }
+    s_srn = 0;
+    s_snp = 0;
+}
+
+// 记录即将被描边/光斑覆盖的区域（画框之前调用）；覆盖范围与 frame_glow/spark 一致
+static void frame_snap(const fbox_t *b)
 {
     int x0 = b->x0, y0 = b->y0, x1 = b->x1, y1 = b->y1;
-    int g = HL_GAP;                              // 4
+    int g = HL_GAP;
     int c = (b->cut > b->r ? b->cut : b->r) + g + 2;
-    restore(x0, y0 - g, x1 + 1, y0 + g + 1);     // 上带（整宽，与角块重叠无妨）
-    restore(x0, y1 - g, x1 + 1, y1 + g + 1);     // 下带
-    restore(x0 - g, y0 + g + 1, x0 + g + 1, y1 - g);   // 左带
-    restore(x1 - g, y0 + g + 1, x1 + g + 1, y1 - g);   // 右带
-    restore(x0 - g, y0 - g, x0 + c, y0 + c);           // 四角弧段
-    restore(x1 - c, y0 - g, x1 + g + 1, y0 + c);
-    restore(x0 - g, y1 - c, x0 + c, y1 + g + 1);
-    restore(x1 - c, y1 - c, x1 + g + 1, y1 + g + 1);
+    snap_save(x0, y0 - g, x1 + 1, y0 + g + 1);             // 上带（整宽）
+    snap_save(x0, y1 - g, x1 + 1, y1 + g + 1);             // 下带
+    snap_save(x0 - g, y0 + g + 1, x0 + g + 1, y1 - g);     // 左带
+    snap_save(x1 - g, y0 + g + 1, x1 + g + 1, y1 - g);     // 右带
+    snap_save(x0 - g, y0 - g, x0 + c, y0 + c);             // 四角方块（弧 + 光斑拐弯）
+    snap_save(x1 - c, y0 - g, x1 + g + 1, y0 + c);
+    snap_save(x0 - g, y1 - c, x0 + c, y1 + g + 1);
+    snap_save(x1 - c, y1 - c, x1 + g + 1, y1 + g + 1);
 }
 
 // 描边（霓虹=荧光外扩；拟态=圆角柔光；新主题=圆角柔光）
@@ -1446,19 +1492,19 @@ static void spark(const fbox_t *b, int x, int y, uint16_t col, int bright)
 
 static void draw_speaking(int blk, uint16_t col, bool land)
 {
+    snap_put();                              // 先把上一帧的描边/光斑按快照擦回去
     fbox_t b;
     if (blk == BLK_NONE || !frame_box(blk, land, &b)) {
-        if (s_hl_blk != BLK_NONE) { frame_clear(&s_hl_box); s_hl_blk = BLK_NONE; }
-        return;                              // 播报结束：整条框擦净，回到普通卡片
+        s_hl_blk = BLK_NONE;
+        return;                              // 播报结束：整条框已擦净，回到普通卡片
     }
     if (blk != s_hl_blk || b.x0 != s_hl_box.x0 || b.y0 != s_hl_box.y0 ||
         b.x1 != s_hl_box.x1 || b.y1 != s_hl_box.y1 || b.r != s_hl_box.r) {
-        if (s_hl_blk != BLK_NONE) frame_clear(&s_hl_box);
         s_hl_box = b;
         s_hl_blk = blk;
         s_hl_phase = 0;
     }
-    frame_clear(&b);                         // 擦上一帧的边与光斑
+    frame_snap(&b);                          // 记下画框前的像素，供下一帧擦除
     // col 已由调用方按主题调好（浅色主题掺墨压深，避免在奶白卡上泛白成多余的一圈）
     frame_glow(&b, col);                     // 重描边（播报期间一直亮）
     int px, py;
@@ -2089,6 +2135,7 @@ static void build_static(void)
     else if (s_land)         static_land(st);
     else                     static_port(st);
     if (s_st) memcpy(s_st, s_fb, (size_t)W * H * sizeof(uint16_t));
+    s_srn = 0; s_snp = 0;            // 整屏重建会把旧描边一起覆盖，旧快照作废
     s_skey = static_key();
     s2_pct = -1;                     // 静态层重建后强制重画环
     s2_st = -1;
